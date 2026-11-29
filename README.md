@@ -83,7 +83,7 @@ For environments requiring specific HTTP headers (like proxy API keys), configur
 ### Prerequisites
 - **Target OS**: Android 8.0 (API 26) or newer.
 - **Daygle Server**: A reachable Daygle AI Camera server (LAN or public HTTPS).
-- **Development**: JDK 21 and Android SDK with API 37 platform.
+- **Development**: JDK 21 and Android SDK with API 37.2 platform.
 
 > [!IMPORTANT]
 > **Release builds require HTTPS**. For security, the app forbids cleartext HTTP in production. Use a valid SSL certificate or a Cloudflare Tunnel for remote access. Debug builds permit local `http://` addresses for development.
@@ -136,7 +136,7 @@ Release builds are minified with R8. The `.aab` embeds both the R8 deobfuscation
 | --- | --- |
 | **Language** | Kotlin 2.4.21 (JDK 21) |
 | **UI Framework** | Jetpack Compose (Material 3) |
-| **Build System** | Gradle 9.9.0 with AGP 9.5.1 |
+| **Build System** | Gradle 9.9.3 with AGP 9.5.3 |
 | **Networking** | OkHttp 5.5.1, Retrofit 3.0, Kotlinx Serialization |
 | **Dependency Injection** | Hilt 2.60.1 (KSP) |
 | **Image / Video** | Coil 3.6.3, Media3 / ExoPlayer 1.11.1 |
