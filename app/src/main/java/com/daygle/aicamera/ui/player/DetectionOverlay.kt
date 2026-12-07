@@ -27,7 +27,8 @@ import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-// The web overlay's colours: teal motion, cyan objects, amber "still".
+// The web overlay's default colours: teal motion, cyan objects, amber "still".
+// Box colours set on the server's Objects page override the first two.
 private val MOTION_COLOR = Color(0xFF49E6A3)
 private val OBJECT_COLOR = Color(0xFF47D6FF)
 private val STILL_COLOR = Color(0xFFFBBF24)
@@ -54,11 +55,12 @@ fun DetectionOverlay(source: OverlaySource, player: Player, modifier: Modifier =
     val textMeasurer = rememberTextMeasurer()
     val detections = remember(source, time) { source.detectionsAt(time) }
     Canvas(modifier) {
-        drawDetections(detections, videoSize, textMeasurer)
+        drawDetections(source, detections, videoSize, textMeasurer)
     }
 }
 
 private fun DrawScope.drawDetections(
+    source: OverlaySource,
     detections: List<TrackDetection>,
     videoSize: VideoSize,
     textMeasurer: TextMeasurer,
@@ -99,7 +101,9 @@ private fun DrawScope.drawDetections(
         val dh = h * renderH
         if (dw < 2 || dh < 2) continue
 
-        val color = if (detection.isMotion) MOTION_COLOR else OBJECT_COLOR
+        // The server's per-label colour (Objects page) when set, else the default.
+        val color = source.boxColorFor(detection)?.let { Color(it) }
+            ?: if (detection.isMotion) MOTION_COLOR else OBJECT_COLOR
         drawRect(color.copy(alpha = BOX_ALPHA), Offset(dx, dy), Size(dw, dh), style = Stroke(stroke))
 
         val confidence = (detection.confidence * 100).roundToInt()

@@ -12,6 +12,7 @@ import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
 import com.daygle.aicamera.data.model.IgnoreAreaRequest
 import com.daygle.aicamera.data.model.LibraryFacets
+import com.daygle.aicamera.data.model.OverlayBoxColors
 import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.PushSettings
 import com.daygle.aicamera.data.model.PushTestRequest
@@ -139,6 +140,13 @@ interface DaygleApi {
         @Query("day") day: String? = null,
         @Query("tz_offset_minutes") tzOffsetMinutes: Int? = null,
     ): TimelineResponse
+
+    /**
+     * Any signed-in user. Per-label overlay box colours set on the server's
+     * Objects page (404 on servers that predate them).
+     */
+    @GET("api/overlay/box_colors")
+    suspend fun overlayBoxColors(): OverlayBoxColors
 
     @GET("api/settings/alert-push")
     suspend fun pushSettings(): PushSettings

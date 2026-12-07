@@ -364,6 +364,10 @@ class CameraRepository(
 
     suspend fun systemSettings(): Result<SystemSettings> = suspendRunCatching { session.api.systemSettings() }
 
+    /** Per-label overlay box colours (`label -> #rrggbb`) set on the server's Objects page. */
+    suspend fun overlayBoxColors(): Result<Map<String, String>> =
+        suspendRunCatching { session.api.overlayBoxColors().boxColors }
+
     /** Host CPU, load, RAM, GPU and video decoding (admin only). */
     suspend fun serverResources(): Result<ServerResources> = suspendRunCatching { session.api.systemResources() }
 
