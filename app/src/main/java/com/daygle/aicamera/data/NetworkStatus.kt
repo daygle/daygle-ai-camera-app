@@ -42,5 +42,10 @@ fun Context.onlineStatus(): Flow<Boolean> = callbackFlow {
             trySend(true)
         }
         .isSuccess
-    awaitClose { if (registered) runCatching { connectivity.unregisterNetworkCallback(callback) } }
+    awaitClose {
+        if (registered) {
+            runCatching { connectivity.unregisterNetworkCallback(callback) }
+                .onFailure { Log.w("NetworkStatus", "Could not stop watching network changes", it) }
+        }
+    }
 }.distinctUntilChanged()

@@ -399,6 +399,7 @@ class NtfyService : Service() {
     override fun onDestroy() {
         networkCallback?.let { callback ->
             runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+                .onFailure { Log.w(TAG, "Could not unregister the network callback", it) }
         }
         networkCallback = null
         currentCall?.cancel()
