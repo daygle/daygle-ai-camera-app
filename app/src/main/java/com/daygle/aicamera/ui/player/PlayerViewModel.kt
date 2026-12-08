@@ -57,9 +57,12 @@ class PlayerViewModel @Inject constructor(
     /** Labels the cameras act on (null until loaded, or for non-admin users: no filter). */
     private val _labelFilter = MutableStateFlow<Set<String>?>(null)
 
+    /** Per-label box colours set on the server (empty until loaded, or on older servers). */
+    private val _boxColors = MutableStateFlow<Map<String, Int>>(emptyMap())
+
     /** What the object overlay draws for this clip; null when it has no boxes. */
-    val overlay: StateFlow<OverlaySource?> = combine(_overlayBase, _labelFilter) { base, labels ->
-        base?.copy(labelFilter = labels)
+    val overlay: StateFlow<OverlaySource?> = combine(_overlayBase, _labelFilter, _boxColors) { base, labels, colors ->
+        base?.copy(labelFilter = labels, boxColors = colors)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Whether object boxes are drawn over playback (remembered across clips). */
@@ -83,6 +86,20 @@ class PlayerViewModel @Inject constructor(
         loadDetails()
         loadCameraNames()
         loadLabelFilter()
+        loadBoxColors()
+    }
+
+    /**
+     * Best effort: the overlay box colours set on the server's Objects page,
+     * so boxes match the web player. Older servers answer 404 and the
+     * overlay keeps its default colours.
+     */
+    private fun loadBoxColors() {
+        viewModelScope.launch {
+            repository.overlayBoxColors()
+                .onSuccess { _boxColors.value = parseOverlayBoxColors(it) }
+                .onFailure { Log.d(TAG, "Overlay box colours unavailable", it) }
+        }
     }
 
     /**

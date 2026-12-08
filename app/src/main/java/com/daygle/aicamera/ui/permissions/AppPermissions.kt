@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -89,7 +90,7 @@ object AppPermissions {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
-        }
+        }.onFailure { Log.w(TAG, "Could not open the app's settings", it) }
     }
 
     // The battery-optimization exemption is exactly what a self-hosted alert
@@ -107,12 +108,14 @@ object AppPermissions {
                     Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
-            }
+            }.onFailure { Log.w(TAG, "Could not open the battery optimisation settings", it) }
         }
     }
 
     /** Post a sample alert; returns false when notifications are not permitted. */
     fun sendTestNotification(context: Context): Boolean = NtfyService.postTestNotification(context)
+
+    private const val TAG = "AppPermissions"
 }
 
 /**

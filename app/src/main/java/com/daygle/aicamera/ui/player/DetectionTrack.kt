@@ -288,7 +288,17 @@ data class OverlaySource(
     val eventFrom: Double = 0.0,
     // Labels the cameras are configured to act on; null draws every label.
     val labelFilter: Set<String>? = null,
+    // The server's per-label box colours, as ARGB (see [parseOverlayBoxColors]).
+    val boxColors: Map<String, Int> = emptyMap(),
 ) {
+    /**
+     * The server-configured ARGB colour for [detection], or null for the
+     * default. As on the web overlay (`overlayColorForDetection`): motion
+     * boxes use the reserved `motion` entry, objects their label's entry.
+     */
+    fun boxColorFor(detection: TrackDetection): Int? =
+        if (detection.isMotion) boxColors["motion"] else boxColors[detection.normalizedLabel]
+
     fun detectionsAt(time: Double): List<TrackDetection> {
         val detections = when {
             track.isNotEmpty() -> sampleTrackAtTime(track, time)
@@ -350,4 +360,21 @@ fun overlaySource(recording: Recording): OverlaySource? {
     val eventMs = parseTimestamp(recording.event?.createdAt)?.toInstant()?.toEpochMilli()
     val from = if (startMs != null && eventMs != null) max(0.0, (eventMs - startMs) / 1000.0) else 0.0
     return OverlaySource(eventBoxes = boxes, eventFrom = from)
+}
+
+private val OVERLAY_HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
+
+/**
+ * The server's `label -> #rrggbb` overlay colours as opaque ARGB ints, keyed
+ * by trimmed lowercase label like the web overlay's `setOverlayBoxColors`.
+ * Entries that are not a `#rrggbb` colour are dropped, so they fall back to
+ * the default colour instead of breaking the overlay.
+ */
+fun parseOverlayBoxColors(colors: Map<String, String>): Map<String, Int> = buildMap {
+    for ((label, color) in colors) {
+        val key = label.trim().lowercase()
+        val hex = color.trim()
+        if (key.isEmpty() || !OVERLAY_HEX_COLOR.matches(hex)) continue
+        put(key, (0xFF000000L or hex.substring(1).toLong(16)).toInt())
+    }
 }

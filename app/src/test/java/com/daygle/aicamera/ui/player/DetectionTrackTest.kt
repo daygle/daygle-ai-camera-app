@@ -161,4 +161,20 @@ class DetectionTrackTest {
         )
         assertTrue(recordingZoneNames(sound).isEmpty())
     }
+
+    @Test
+    fun serverBoxColoursOverrideDefaultsLikeTheWebOverlay() {
+        val response = SessionManager.json.decodeFromString<com.daygle.aicamera.data.model.OverlayBoxColors>(
+            """{"box_colors": {"Car": "#FF5A5F", "motion": "#00ff00", "dog": "red", "cat": "#abc"}}"""
+        )
+        val colors = parseOverlayBoxColors(response.boxColors)
+        // Keys lowercased; only #rrggbb kept (the server always normalises to it).
+        assertEquals(mapOf("car" to 0xFFFF5A5F.toInt(), "motion" to 0xFF00FF00.toInt()), colors)
+
+        val source = OverlaySource(boxColors = colors)
+        assertEquals(0xFFFF5A5F.toInt(), source.boxColorFor(car(0.1)))
+        assertEquals(0xFF00FF00.toInt(), source.boxColorFor(TrackDetection(label = "motion")))
+        assertEquals(0xFF00FF00.toInt(), source.boxColorFor(TrackDetection(label = "person", motionEvent = true)))
+        assertNull(source.boxColorFor(TrackDetection(label = "person")))
+    }
 }
