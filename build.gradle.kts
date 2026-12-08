@@ -13,6 +13,8 @@ plugins {
 // and are not packaged into the app. A component metadata rule applies to every resolution
 // in the project, lint's included, so it raises them to the patched versions declared in
 // the version catalog, where Dependabot can keep them up to date.
+// The same rule keeps kotlin-metadata-jvm (used by Hilt's compiler) at the Kotlin version, so
+// Hilt can read the metadata of classes compiled by a Kotlin newer than the one it shipped with.
 val patchedVersions: Map<String, String> = listOf(
     libs.patched.bcpkix,
     libs.patched.bcprov,
@@ -22,6 +24,7 @@ val patchedVersions: Map<String, String> = listOf(
     libs.patched.httpclient,
     libs.patched.jdom2,
     libs.patched.jose4j,
+    libs.patched.kotlin.metadata.jvm,
 ).map { it.get() }.associate { it.module.toString() to it.versionConstraint.requiredVersion }
 
 allprojects {
