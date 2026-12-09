@@ -113,6 +113,7 @@ import com.daygle.aicamera.ui.LocalUse24Hour
 import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.formatTimestamp
 import com.daygle.aicamera.ui.ForceLandscape
+import com.daygle.aicamera.ui.events.cameraDisplayName
 import com.daygle.aicamera.ui.events.dateRangeLabel
 import com.daygle.aicamera.ui.events.isMotionEvent
 import com.daygle.aicamera.ui.events.isSoundEvent
@@ -178,6 +179,7 @@ fun SnapshotsScreen(
         is SnapshotsUiState.Ready -> {
             val data = current.data
             val activeFilterCount = data.filter.activeCount()
+            val cameraNames = remember(data.cameras) { data.cameras.associate { it.id to it.displayName } }
 
             Column(modifier) {
                 // Search & Filter Bar
@@ -322,6 +324,7 @@ fun SnapshotsScreen(
                                 val eventUrl = remember(event.id) { viewModel.thumbnailUrl(event.id) }
                                 SnapshotRow(
                                     event = event,
+                                    cameraNames = cameraNames,
                                     url = eventUrl,
                                     onClick = { openEventId = event.id },
                                 )
@@ -566,6 +569,7 @@ private fun SnapshotsFilterSheet(
 @Composable
 private fun SnapshotRow(
     event: Event,
+    cameraNames: Map<String, String>,
     url: String?,
     onClick: () -> Unit,
 ) {
@@ -632,10 +636,14 @@ private fun SnapshotRow(
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val cameraName = remember(event, cameraNames) { event.cameraDisplayName(cameraNames) }
                     Text(
-                        formatTimestamp(event.createdAt, LocalUse24Hour.current),
+                        listOfNotNull(cameraName, formatTimestamp(event.createdAt, LocalUse24Hour.current))
+                            .joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 

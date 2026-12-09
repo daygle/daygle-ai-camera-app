@@ -88,6 +88,7 @@ import com.daygle.aicamera.ui.components.EmptyState
 import com.daygle.aicamera.ui.components.ErrorState
 import com.daygle.aicamera.ui.components.InsightChips
 import com.daygle.aicamera.ui.components.LoadingState
+import com.daygle.aicamera.ui.events.cameraDisplayName
 import com.daygle.aicamera.ui.events.dateRangeLabel
 import com.daygle.aicamera.ui.formatDetectionSummary
 import com.daygle.aicamera.ui.formatDuration
@@ -134,6 +135,7 @@ fun RecordingsScreen(
         is RecordingsUiState.Ready -> {
             val data = s.data
             val activeFilterCount = data.filter.activeCount()
+            val cameraNames = remember(data.cameras) { data.cameras.associate { it.id to it.displayName } }
             
             Column(modifier) {
                 // Modern Search & Filter Bar
@@ -281,6 +283,7 @@ fun RecordingsScreen(
                             items(data.filtered, key = { it.id }) { recording ->
                                 RecordingRow(
                                     recording = recording,
+                                    cameraNames = cameraNames,
                                     onPlay = { onPlay(recording.id) },
                                 )
                             }
@@ -530,6 +533,7 @@ private fun RecordingsFilterSheet(
 @Composable
 private fun RecordingRow(
     recording: Recording,
+    cameraNames: Map<String, String>,
     onPlay: () -> Unit,
 ) {
     // Row content is derived purely from the recording; compute it once rather
@@ -540,6 +544,7 @@ private fun RecordingRow(
     val aiTags = remember(recording) { recording.aiTags() }
     val faces = remember(recording) { recording.faceIdentities() }
     val description = remember(recording) { recording.aiDescription() }
+    val cameraName = remember(recording, cameraNames) { recording.cameraDisplayName(cameraNames) }
     Card(
         onClick = onPlay,
         enabled = recording.mediaReady,
@@ -576,9 +581,12 @@ private fun RecordingRow(
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                         )
                         Text(
-                            recording.subtitle(LocalUse24Hour.current),
+                            listOfNotNull(cameraName, recording.subtitle(LocalUse24Hour.current))
+                                .joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (detectionsToShow.isNotEmpty()) {
@@ -698,6 +706,17 @@ private fun Recording.combinedDetections(): List<Detection> {
 
 private fun Recording.title(): String {
     return formatEventLabel(topLabel ?: "Recording")
+}
+
+/**
+ * Display name of the clip's camera: the configured name, else the name stored
+ * on its triggering event, else the prettified camera id.
+ */
+private fun Recording.cameraDisplayName(cameraNames: Map<String, String>): String? {
+    val id = cameraId?.takeIf { it.isNotBlank() }
+    return id?.let { cameraNames[it] }?.takeIf { it.isNotBlank() }
+        ?: (event ?: events.firstOrNull())?.cameraDisplayName(cameraNames)
+        ?: id?.let(::formatEventLabel)
 }
 
 private fun Recording.subtitle(use24Hour: Boolean): String {
