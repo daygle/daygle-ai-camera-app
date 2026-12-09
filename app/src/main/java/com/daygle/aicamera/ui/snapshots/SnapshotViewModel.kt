@@ -27,11 +27,21 @@ class SnapshotViewModel @Inject constructor(
     private val _event = MutableStateFlow<Event?>(null)
     val event: StateFlow<Event?> = _event.asStateFlow()
 
+    // Camera id -> configured name, for the camera line under the snapshot.
+    private val _cameraNames = MutableStateFlow<Map<String, String>>(emptyMap())
+    val cameraNames: StateFlow<Map<String, String>> = _cameraNames.asStateFlow()
+
     init {
         savedStateHandle.get<Int>("eventId")?.takeIf { it > 0 }?.let { id ->
             viewModelScope.launch {
                 // Best effort: the snapshot still shows without the details.
                 repository.event(id).onSuccess { _event.value = it }
+            }
+        }
+        // Best effort too: without it the event's stored camera name is used.
+        viewModelScope.launch {
+            repository.cameras().onSuccess { cameras ->
+                _cameraNames.value = cameras.associate { it.id to it.displayName }
             }
         }
     }
