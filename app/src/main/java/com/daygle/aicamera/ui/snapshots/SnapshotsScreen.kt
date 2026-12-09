@@ -140,6 +140,8 @@ fun SnapshotsScreen(
         SnapshotDialog(
             url = url,
             event = (state as? SnapshotsUiState.Ready)?.data?.snapshots?.firstOrNull { it.id == eventId },
+            cameraNames = (state as? SnapshotsUiState.Ready)?.data?.cameras
+                ?.associate { it.id to it.displayName }.orEmpty(),
             onDismiss = { openEventId = null },
             onDownload = {
                 url?.let {
@@ -731,6 +733,7 @@ private fun EventTypeBadge(mode: String) {
 private fun SnapshotDialog(
     url: String?,
     event: Event?,
+    cameraNames: Map<String, String>,
     onDismiss: () -> Unit,
     onDownload: () -> Unit,
     canMarkFalsePositive: Boolean = false,
@@ -784,7 +787,7 @@ private fun SnapshotDialog(
                 },
                 bottomBar = {
                     if (event != null) {
-                        SnapshotDetails(event, canMarkFalsePositive, marking, onSetFalsePositive)
+                        SnapshotDetails(event, cameraNames, canMarkFalsePositive, marking, onSetFalsePositive)
                     }
                 },
             ) { padding ->
@@ -821,6 +824,7 @@ private fun SnapshotDialog(
 @Composable
 internal fun SnapshotDetails(
     event: Event,
+    cameraNames: Map<String, String>,
     canMarkFalsePositive: Boolean = false,
     marking: Boolean = false,
     onSetFalsePositive: (Boolean) -> Unit = {},
@@ -828,6 +832,7 @@ internal fun SnapshotDetails(
     val description = remember(event) { event.aiDescription() }
     val faces = remember(event) { event.faceIdentities() }
     val verdict = remember(event) { event.aiVerification() }
+    val cameraName = remember(event, cameraNames) { event.cameraDisplayName(cameraNames) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(
             modifier = Modifier
@@ -843,6 +848,26 @@ internal fun SnapshotDetails(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (cameraName != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Videocam,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        cameraName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             if (event.detections.isNotEmpty()) {
                 Text(
                     formatDetectionSummary(event.detections),
