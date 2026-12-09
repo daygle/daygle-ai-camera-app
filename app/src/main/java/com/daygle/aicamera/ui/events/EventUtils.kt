@@ -3,6 +3,7 @@ package com.daygle.aicamera.ui.events
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.metadataDouble
 import com.daygle.aicamera.data.model.metadataString
+import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.isMotionDetection
 import com.daygle.aicamera.ui.isSoundDetection
 import java.time.LocalDate
@@ -26,6 +27,22 @@ internal fun Event.isBehaviourEvent(): Boolean =
  */
 internal fun Event.filterCameraId(): String? =
     if (isBehaviourEvent()) metadataString("camera_id") else source
+
+/**
+ * Display name of the camera that produced this event: the configured name from
+ * [cameraNames] (camera id -> name), else the name the server stored in the
+ * event metadata, else the prettified camera id. Sound and behaviour events
+ * carry their camera in `metadata.camera_id`; detection events in `source`.
+ */
+internal fun Event.cameraDisplayName(cameraNames: Map<String, String>): String? {
+    val id = metadataString("camera_id")?.takeIf { it.isNotBlank() }
+        ?: source?.takeIf { it.isNotBlank() && it.lowercase() !in NON_CAMERA_SOURCES }
+    return id?.let { cameraNames[it] }?.takeIf { it.isNotBlank() }
+        ?: metadataString("camera_name")?.takeIf { it.isNotBlank() }
+        ?: id?.let(::formatEventLabel)
+}
+
+private val NON_CAMERA_SOURCES = setOf("sound", "behaviour", "rtsp")
 
 /**
  * Human context for a behaviour event - "Person crossed Driveway Line (inbound)
