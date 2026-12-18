@@ -89,16 +89,16 @@ fun ServerSettingsScreen(
             if (!state.loading && state.recording.isNotEmpty()) {
                 SettingsSection(title = "Recording & Retention", icon = Icons.Filled.Videocam) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NumberField("Pre-event buffer (seconds)", state.recording, "pre_event_seconds", 0..300) {
+                        NumberField("Pre-event buffer (seconds)", state.recording, "pre_event_seconds", 0..300, viewModel::markInvalid) {
                             viewModel.setInt(ServerSettingsGroup.RECORDING, "pre_event_seconds", it)
                         }
-                        NumberField("Post-event buffer (seconds)", state.recording, "post_event_seconds", 0..300) {
+                        NumberField("Post-event buffer (seconds)", state.recording, "post_event_seconds", 0..300, viewModel::markInvalid) {
                             viewModel.setInt(ServerSettingsGroup.RECORDING, "post_event_seconds", it)
                         }
-                        NumberField("Retention (days)", state.recording, "retention_days", 1..3650) {
+                        NumberField("Retention (days)", state.recording, "retention_days", 1..3650, viewModel::markInvalid) {
                             viewModel.setInt(ServerSettingsGroup.RECORDING, "retention_days", it)
                         }
-                        NumberField("Maximum storage (GB)", state.recording, "max_storage_gb", 1..100000) {
+                        NumberField("Maximum storage (GB)", state.recording, "max_storage_gb", 1..100000, viewModel::markInvalid) {
                             viewModel.setInt(ServerSettingsGroup.RECORDING, "max_storage_gb", it)
                         }
                         BooleanField("Automatic cleanup", state.recording, "auto_purge_enabled") {
@@ -112,10 +112,10 @@ fun ServerSettingsScreen(
                 }
                 SettingsSection(title = "Live Detection", icon = Icons.Filled.Settings) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NumberField("Snapshot refresh (ms)", state.live, "snapshot_refresh_ms", 150..5000) {
+                        NumberField("Snapshot refresh (ms)", state.live, "snapshot_refresh_ms", 150..5000, viewModel::markInvalid) {
                             viewModel.setInt(ServerSettingsGroup.LIVE, "snapshot_refresh_ms", it)
                         }
-                        NumberField("Detection status refresh (ms)", state.live, "detection_status_refresh_ms", 100..15000) {
+                        NumberField("Detection status refresh (ms)", state.live, "detection_status_refresh_ms", 100..15000, viewModel::markInvalid) {
                             viewModel.setInt(ServerSettingsGroup.LIVE, "detection_status_refresh_ms", it)
                         }
                         BooleanField("Background detection", state.live, "background_detection_enabled") {
@@ -131,10 +131,10 @@ fun ServerSettingsScreen(
                 }
                 SettingsSection(title = "GPU Temperature Alerts", icon = Icons.Filled.Thermostat) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NumberField("Warning threshold (°C)", state.system, "gpu_temp_warn_c", 30..120) {
+                        NumberField("Warning threshold (°C)", state.system, "gpu_temp_warn_c", 30..120, viewModel::markInvalid) {
                             viewModel.setInt(ServerSettingsGroup.GPU, "gpu_temp_warn_c", it)
                         }
-                        NumberField("Critical threshold (°C)", state.system, "gpu_temp_critical_c", 40..150) {
+                        NumberField("Critical threshold (°C)", state.system, "gpu_temp_critical_c", 40..150, viewModel::markInvalid) {
                             viewModel.setInt(ServerSettingsGroup.GPU, "gpu_temp_critical_c", it)
                         }
                         SaveGroup("Save GPU Settings", state.saving, ServerSettingsGroup.GPU) {
@@ -153,6 +153,7 @@ private fun NumberField(
     data: JsonObject,
     key: String,
     allowed: IntRange,
+    onValidityChange: (String, Boolean) -> Unit,
     onChange: (String) -> Unit,
 ) {
     val serverValue = data[key]?.jsonPrimitive?.intOrNull?.toString().orEmpty()
@@ -164,6 +165,7 @@ private fun NumberField(
         onValueChange = { next ->
             if (next.isEmpty() || next.toIntOrNull() != null) {
                 draft = next
+                onValidityChange(key, next.toIntOrNull()?.let { it !in allowed } ?: true)
                 next.toIntOrNull()?.let { onChange(next) }
             }
         },
