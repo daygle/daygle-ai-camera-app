@@ -367,14 +367,25 @@ class CameraRepository(
     /** Admin-only runtime configuration currently in effect on the server. */
     suspend fun editableServerSettings(): Result<JsonObject> = suspendRunCatching { session.api.editableServerSettings() }
 
-    /** Save one independently validated settings group without touching the others. */
-    suspend fun updateServerSettings(group: ServerSettingsGroup, values: JsonObject): Result<Unit> = withCsrf { csrf, origin ->
+    /** Optional sections may not exist on older servers. */
+    suspend fun extendedServerSettings(group: ServerSettingsGroup): Result<JsonObject> = suspendRunCatching {
+        require(group.separateRead)
+        session.api.extendedServerSettings(group.route)
+    }
+
+    /** Return the response so detector reload failures are not mistaken for a successful activation. */
+    suspend fun updateServerSettings(group: ServerSettingsGroup, values: JsonObject): Result<JsonObject> = suspendRunCatching {
+        val csrf = session.api.me().csrfToken.orEmpty()
+        val origin = checkNotNull(session.currentBaseUrl) { "Not connected to a server." }
         when (group) {
             ServerSettingsGroup.RECORDING -> session.api.saveRecordingSettings(csrf, origin, values)
             ServerSettingsGroup.LIVE -> session.api.saveLiveSettings(csrf, origin, values)
             ServerSettingsGroup.GPU -> session.api.saveGpuSettings(csrf, origin, values)
+            else -> session.api.saveExtendedServerSettings(group.route, csrf, origin, values)
         }
     }
+
+    fun serverDashboardUrl(): String? = session.currentBaseUrl
 
     /** Per-label overlay box colours (`label -> #rrggbb`) set on the server's Objects page. */
     suspend fun overlayBoxColors(): Result<Map<String, String>> =
@@ -423,4 +434,16 @@ internal fun falsePositiveBody(falsePositive: Boolean): JsonObject =
     JsonObject(mapOf("false_positive" to JsonPrimitive(falsePositive)))
 
 /** Settings groups supported by the mobile editor and their matching server routes. */
-enum class ServerSettingsGroup { RECORDING, LIVE, GPU }
+enum class ServerSettingsGroup(val section: String, val route: String, val separateRead: Boolean = false) {
+    RECORDING("recording", "system/recording"),
+    LIVE("live", "system/live"),
+    GPU("system", "system/gpu"),
+    STORAGE("storage", "system/storage"),
+    AUTH("auth", "system/auth"),
+    TUNNEL("cloudflare_tunnel", "system/cloudflare-tunnel"),
+    AI("ai", "ai", true),
+    FACE_RECOGNITION("face_recognition", "face-recognition", true),
+    PUSH("alert_push", "alert-push", true),
+    EMAIL("alert_email", "alert-email", true),
+}
+

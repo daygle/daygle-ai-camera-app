@@ -6,18 +6,24 @@ import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.ui.friendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import javax.inject.Inject
 
-/** Server values are kept separate from drafts, including incomplete numbers. */
+internal fun draftKey(group: ServerSettingsGroup, key: String) = "${group.name}:$key"
+
+/** Drafts are scoped to their section, even for repeated keys such as enabled and retention_days. */
 data class ServerSettingsUiState(
     val loading: Boolean = true,
     val saving: ServerSettingsGroup? = null,
@@ -25,21 +31,36 @@ data class ServerSettingsUiState(
     val message: String? = null,
     val server: JsonObject = JsonObject(emptyMap()),
     val drafts: Map<String, JsonPrimitive> = emptyMap(),
+    val unavailable: Map<ServerSettingsGroup, String> = emptyMap(),
+    val dashboardUrl: String? = null,
 ) {
     private fun baseline(group: ServerSettingsGroup): JsonObject =
         server[group.section] as? JsonObject ?: JsonObject(emptyMap())
 
-    fun values(group: ServerSettingsGroup): JsonObject =
-        JsonObject(baseline(group) + drafts.filterKeys { it in group.editableKeys })
+    fun available(group: ServerSettingsGroup) = group.section in server
 
-    internal fun payload(group: ServerSettingsGroup): JsonObject =
-        JsonObject(values(group).filterKeys { it in group.editableKeys }.mapValues { (key, value) ->
-            if (key in group.numericKeys) {
-                (value as? JsonPrimitive)?.intOrNull?.let { JsonPrimitive(it) } ?: value
-            } else {
-                value
-            }
-        })
+    fun values(group: ServerSettingsGroup): JsonObject = JsonObject(
+        baseline(group) + group.fields.mapNotNull { field ->
+            drafts[draftKey(group, field.key)]?.let { field.key to it }
+        }.toMap(),
+    )
+
+    fun dirty(group: ServerSettingsGroup): Boolean = group.fields.any {
+        draftKey(group, it.key) in drafts
+    }
+
+    internal fun payload(group: ServerSettingsGroup): JsonObject {
+        val values = values(group)
+        return JsonObject(group.fields.mapNotNull { field ->
+            // Face recognition replaces the persisted object, rather than merging
+            // a delta. Always round-trip its complete allowlisted configuration.
+            if (group != ServerSettingsGroup.FACE_RECOGNITION &&
+                draftKey(group, field.key) !in drafts) return@mapNotNull null
+            val value = values[field.key] ?: return@mapNotNull null
+            if (field.kind == FieldKind.SECRET && field.display(value).isBlank()) return@mapNotNull null
+            field.key to (field.parse(value) ?: value)
+        }.toMap())
+    }
 
     internal fun reloaded(all: JsonObject): ServerSettingsUiState =
         copy(loading = false, server = all, drafts = emptyMap(), error = null, message = null)
@@ -49,20 +70,33 @@ data class ServerSettingsUiState(
         submitted: ServerSettingsUiState,
         payload: JsonObject,
         refreshed: JsonObject?,
+        reloadFailed: Boolean = false,
     ): ServerSettingsUiState {
-        // Only refresh the saved section. The response may also contain other
-        // sections, but it must not reset their unsaved drafts.
         val normalized = refreshed?.get(group.section) as? JsonObject
-        val baseline = JsonObject(baseline(group) + payload + normalized.orEmpty())
+        val baseline = sanitizeSettings(group, JsonObject(baseline(group) + payload + normalized.orEmpty()))
         return copy(
             saving = null,
             server = JsonObject(server + (group.section to baseline)),
             drafts = drafts.filter { (key, current) ->
-                key !in payload || current != submitted.drafts[key]
+                group.fields.none { key == draftKey(group, it.key) } || current != submitted.drafts[key]
             },
-            message = "${group.label} saved.",
+            message = if (reloadFailed) null else "${group.label} saved.",
+            error = if (reloadFailed) "Settings saved, but the detector could not reload. Check its status on the server." else null,
         )
     }
+}
+
+/** Do not retain returned passwords/tokens or other unrelated configuration in UI state. */
+internal fun sanitizeSettings(group: ServerSettingsGroup, data: JsonObject): JsonObject {
+    val keys = group.fields.filter { it.kind != FieldKind.SECRET }.map { it.key }.toSet()
+    val status = when (group) {
+        ServerSettingsGroup.TUNNEL -> setOf("configured", "running")
+        ServerSettingsGroup.AI -> setOf("model_loaded", "active_device", "active_precision")
+        ServerSettingsGroup.FACE_RECOGNITION -> setOf("model_loaded")
+        ServerSettingsGroup.STORAGE -> setOf("database")
+        else -> emptySet()
+    }
+    return JsonObject(data.filterKeys { it in keys || it in status }.filterValues { it != JsonNull })
 }
 
 @HiltViewModel
@@ -79,88 +113,83 @@ class ServerSettingsViewModel @Inject constructor(
         _state.update { it.copy(loading = true, error = null, message = null) }
         viewModelScope.launch {
             repository.editableServerSettings()
-                .onSuccess { all -> _state.update { it.reloaded(all) } }
+                .onSuccess { all ->
+                    val sections = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
+                    val unavailable = mutableMapOf<ServerSettingsGroup, String>()
+                    for (group in ServerSettingsGroup.entries.filterNot { it.separateRead }) {
+                        val section = all[group.section] as? JsonObject
+                        if (section != null) sections[group.section] = sanitizeSettings(group, section)
+                        else unavailable[group] = "Not available on this server."
+                    }
+                    val results = coroutineScope {
+                        ServerSettingsGroup.entries.filter { it.separateRead }.map { group ->
+                            async { group to repository.extendedServerSettings(group) }
+                        }.awaitAll()
+                    }
+                    for ((group, result) in results) {
+                        result.onSuccess { sections[group.section] = sanitizeSettings(group, it) }
+                            .onFailure { unavailable[group] = it.friendlyMessage() }
+                    }
+                    _state.update { it.reloaded(JsonObject(sections)).copy(
+                        unavailable = unavailable, dashboardUrl = repository.serverDashboardUrl(),
+                    ) }
+                }
                 .onFailure { cause -> _state.update { it.copy(loading = false, error = cause.friendlyMessage()) } }
         }
     }
 
-    fun setNumber(key: String, raw: String) = setDraft(key, JsonPrimitive(raw))
+    fun setDraft(group: ServerSettingsGroup, key: String, value: JsonPrimitive) {
+        if (_state.value.loading || _state.value.saving != null) return
+        val field = group.fields.firstOrNull { it.key == key } ?: return
+        _state.update {
+            val fullKey = draftKey(group, key)
+            val nextDrafts = if (field.kind == FieldKind.SECRET && value.content.isEmpty())
+                it.drafts - fullKey else it.drafts + (fullKey to value)
+            it.copy(drafts = nextDrafts, error = null, message = null)
+        }
+    }
 
-    fun setBoolean(key: String, checked: Boolean) = setDraft(key, JsonPrimitive(checked))
-
-    private fun setDraft(key: String, value: JsonPrimitive) {
-        _state.update { it.copy(drafts = it.drafts + (key to value), error = null, message = null) }
+    fun discard(group: ServerSettingsGroup) {
+        if (_state.value.loading || _state.value.saving != null) return
+        _state.update { state -> state.copy(
+            drafts = state.drafts.filterKeys { !it.startsWith("${group.name}:") },
+            error = null, message = null,
+        ) }
     }
 
     fun save(group: ServerSettingsGroup) {
         val snapshot = _state.value
-        if (snapshot.loading || snapshot.saving != null) return
+        if (snapshot.loading || snapshot.saving != null || !snapshot.available(group)) return
         val payload = snapshot.payload(group)
-        val validation = validateServerSettings(group, payload)
+        if (payload.isEmpty()) return
+        val validation = validateServerSettings(group, snapshot.values(group))
         if (validation != null) {
             _state.update { it.copy(message = null, error = validation) }
+            return
+        }
+        if (group == ServerSettingsGroup.FACE_RECOGNITION && payload.keys != group.fields.map { it.key }.toSet()) {
+            _state.update { it.copy(error = "Incomplete recognition configuration. Reload or use the web dashboard.") }
             return
         }
         _state.update { it.copy(saving = group, error = null, message = null) }
         viewModelScope.launch {
             repository.updateServerSettings(group, payload)
-                .onSuccess {
-                    // Keep the save in flight through normalization so two
-                    // saves cannot reconcile responses out of order.
-                    val refreshed = repository.editableServerSettings().getOrNull()
-                    _state.update { it.saved(group, snapshot, payload, refreshed) }
+                .onSuccess { response ->
+                    // Re-read even for endpoints returning database metadata instead of a settings object.
+                    val refreshed = if (group.separateRead) {
+                        repository.extendedServerSettings(group).getOrNull()?.let {
+                            JsonObject(mapOf(group.section to sanitizeSettings(group, it)))
+                        }
+                    } else {
+                        repository.editableServerSettings().getOrNull()
+                    }
+                    val failed = (response["reload_succeeded"] as? JsonPrimitive)?.booleanOrNull == false
+                    // Disabling recognition deliberately makes the service unavailable.
+                    val disabledRecognition = group == ServerSettingsGroup.FACE_RECOGNITION &&
+                        (snapshot.values(group)["enabled"] as? JsonPrimitive)?.booleanOrNull == false
+                    _state.update { it.saved(group, snapshot, payload, refreshed, failed && !disabledRecognition) }
                 }
                 .onFailure { cause -> _state.update { it.copy(saving = null, error = cause.friendlyMessage()) } }
         }
     }
-}
-
-private val ServerSettingsGroup.section: String get() = when (this) {
-    ServerSettingsGroup.RECORDING -> "recording"
-    ServerSettingsGroup.LIVE -> "live"
-    ServerSettingsGroup.GPU -> "system"
-}
-
-private val ServerSettingsGroup.numericKeys: Set<String> get() = when (this) {
-    ServerSettingsGroup.RECORDING -> setOf("pre_event_seconds", "post_event_seconds", "retention_days", "max_storage_gb")
-    ServerSettingsGroup.LIVE -> setOf("snapshot_refresh_ms", "detection_status_refresh_ms")
-    ServerSettingsGroup.GPU -> setOf("gpu_temp_warn_c", "gpu_temp_critical_c")
-}
-
-private val ServerSettingsGroup.editableKeys: Set<String> get() = numericKeys + when (this) {
-    ServerSettingsGroup.RECORDING -> setOf("auto_purge_enabled")
-    ServerSettingsGroup.LIVE -> setOf("background_detection_enabled", "adaptive_detection_enabled")
-    ServerSettingsGroup.GPU -> emptySet()
-}
-
-internal val ServerSettingsGroup.label: String get() = when (this) {
-    ServerSettingsGroup.RECORDING -> "Recording settings"
-    ServerSettingsGroup.LIVE -> "Live settings"
-    ServerSettingsGroup.GPU -> "GPU thresholds"
-}
-
-/** Mirror the ranges from daygle-ai-camera/app/payload_validators.py. */
-internal fun validateServerSettings(group: ServerSettingsGroup, fields: JsonObject): String? {
-    val bounds = when (group) {
-        ServerSettingsGroup.RECORDING -> mapOf(
-            "pre_event_seconds" to (0..300), "post_event_seconds" to (0..300),
-            "retention_days" to (1..3650), "max_storage_gb" to (1..100000),
-        )
-        ServerSettingsGroup.LIVE -> mapOf(
-            "snapshot_refresh_ms" to (150..5000), "detection_status_refresh_ms" to (100..15000),
-        )
-        ServerSettingsGroup.GPU -> mapOf(
-            "gpu_temp_warn_c" to (30..120), "gpu_temp_critical_c" to (40..150),
-        )
-    }
-    for ((key, range) in bounds) {
-        val value = (fields[key] as? JsonPrimitive)?.intOrNull ?: return "Missing or invalid ${key.replace('_', ' ')}."
-        if (value !in range) return "${key.replace('_', ' ')} must be between ${range.first} and ${range.last}."
-    }
-    if (group == ServerSettingsGroup.GPU) {
-        val warn = fields["gpu_temp_warn_c"]?.jsonPrimitive?.intOrNull ?: return "Missing GPU warning temperature."
-        val critical = fields["gpu_temp_critical_c"]?.jsonPrimitive?.intOrNull ?: return "Missing GPU critical temperature."
-        if (critical <= warn) return "GPU critical temperature must be above warning temperature."
-    }
-    return null
 }
