@@ -257,6 +257,32 @@ interface DaygleApi {
     @GET("api/settings/system")
     suspend fun systemSettings(): SystemSettings
 
+    /** Current server configuration, including the recording/live/system groups. */
+    @GET("api/settings/system")
+    suspend fun editableServerSettings(): JsonObject
+
+    /** Admin-only settings writes; authenticated session CSRF and Origin are required. */
+    @PUT("api/settings/system/recording")
+    suspend fun saveRecordingSettings(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
+    @PUT("api/settings/system/live")
+    suspend fun saveLiveSettings(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
+    @PUT("api/settings/system/gpu")
+    suspend fun saveGpuSettings(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
     /** Admin only. Host CPU, load, RAM, GPU and video-decode snapshot (the web System page). */
     @GET("api/system/resources")
     suspend fun systemResources(): ServerResources
