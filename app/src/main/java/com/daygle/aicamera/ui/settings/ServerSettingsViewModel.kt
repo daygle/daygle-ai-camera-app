@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.ui.friendlyMessage
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,18 +17,52 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 
-/** Only fields supported by the matching server endpoints are editable here. */
+/** Server values are kept separate from drafts, including incomplete numbers. */
 data class ServerSettingsUiState(
     val loading: Boolean = true,
     val saving: ServerSettingsGroup? = null,
     val error: String? = null,
     val message: String? = null,
-    val recording: JsonObject = JsonObject(emptyMap()),
-    val live: JsonObject = JsonObject(emptyMap()),
-    val system: JsonObject = JsonObject(emptyMap()),
-    val invalidFields: Set<String> = emptySet(),
+    val server: JsonObject = JsonObject(emptyMap()),
+    val drafts: Map<String, JsonPrimitive> = emptyMap(),
 ) {
-    val ready: Boolean get() = !loading
+    private fun baseline(group: ServerSettingsGroup): JsonObject =
+        server[group.section] as? JsonObject ?: JsonObject(emptyMap())
+
+    fun values(group: ServerSettingsGroup): JsonObject =
+        JsonObject(baseline(group) + drafts.filterKeys { it in group.editableKeys })
+
+    internal fun payload(group: ServerSettingsGroup): JsonObject =
+        JsonObject(values(group).filterKeys { it in group.editableKeys }.mapValues { (key, value) ->
+            if (key in group.numericKeys) {
+                (value as? JsonPrimitive)?.intOrNull?.let { JsonPrimitive(it) } ?: value
+            } else {
+                value
+            }
+        })
+
+    internal fun reloaded(all: JsonObject): ServerSettingsUiState =
+        copy(loading = false, server = all, drafts = emptyMap(), error = null, message = null)
+
+    internal fun saved(
+        group: ServerSettingsGroup,
+        submitted: ServerSettingsUiState,
+        payload: JsonObject,
+        refreshed: JsonObject?,
+    ): ServerSettingsUiState {
+        // Only refresh the saved section. The response may also contain other
+        // sections, but it must not reset their unsaved drafts.
+        val normalized = refreshed?.get(group.section) as? JsonObject
+        val baseline = JsonObject(baseline(group) + payload + normalized.orEmpty())
+        return copy(
+            saving = null,
+            server = JsonObject(server + (group.section to baseline)),
+            drafts = drafts.filter { (key, current) ->
+                key !in payload || current != submitted.drafts[key]
+            },
+            message = "${group.label} saved.",
+        )
+    }
 }
 
 @HiltViewModel
@@ -40,103 +75,62 @@ class ServerSettingsViewModel @Inject constructor(
     init { reload() }
 
     fun reload() {
+        if (_state.value.saving != null) return
+        _state.update { it.copy(loading = true, error = null, message = null) }
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null, message = null) }
             repository.editableServerSettings()
-                .onSuccess { all ->
-                    _state.update {
-                        it.copy(
-                            loading = false,
-                            recording = all["recording"] as? JsonObject ?: JsonObject(emptyMap()),
-                            live = all["live"] as? JsonObject ?: JsonObject(emptyMap()),
-                            system = all["system"] as? JsonObject ?: JsonObject(emptyMap()),
-                        )
-                    }
-                }
-                .onFailure { error -> _state.update { it.copy(loading = false, error = error.friendlyMessage()) } }
+                .onSuccess { all -> _state.update { it.reloaded(all) } }
+                .onFailure { cause -> _state.update { it.copy(loading = false, error = cause.friendlyMessage()) } }
         }
     }
 
-    fun setInt(group: ServerSettingsGroup, key: String, raw: String) {
-        // Keep only valid integers locally. Invalid edits are retained in the TextField,
-        // not sent to the server (where the validator will reject them).
-        val number = raw.toIntOrNull() ?: return
-        _state.update { state ->
-            val current = state.copy(invalidFields = state.invalidFields - key, error = null)
-            when (group) {
-                ServerSettingsGroup.RECORDING -> current.copy(recording = current.recording.withField(key, JsonPrimitive(number)), message = null)
-                ServerSettingsGroup.LIVE -> current.copy(live = current.live.withField(key, JsonPrimitive(number)), message = null)
-                ServerSettingsGroup.GPU -> current.copy(system = current.system.withField(key, JsonPrimitive(number)), message = null)
-            }
-        }
-    }
+    fun setNumber(key: String, raw: String) = setDraft(key, JsonPrimitive(raw))
 
-    fun markInvalid(key: String, invalid: Boolean) {
-        _state.update { it.copy(invalidFields = if (invalid) it.invalidFields + key else it.invalidFields - key) }
-    }
+    fun setBoolean(key: String, checked: Boolean) = setDraft(key, JsonPrimitive(checked))
 
-    fun setBoolean(group: ServerSettingsGroup, key: String, checked: Boolean) {
-        _state.update { state ->
-            when (group) {
-                ServerSettingsGroup.RECORDING -> state.copy(recording = state.recording.withField(key, JsonPrimitive(checked)), message = null)
-                ServerSettingsGroup.LIVE -> state.copy(live = state.live.withField(key, JsonPrimitive(checked)), message = null)
-                ServerSettingsGroup.GPU -> state
-            }
-        }
+    private fun setDraft(key: String, value: JsonPrimitive) {
+        _state.update { it.copy(drafts = it.drafts + (key to value), error = null, message = null) }
     }
 
     fun save(group: ServerSettingsGroup) {
         val snapshot = _state.value
         if (snapshot.loading || snapshot.saving != null) return
-        if (snapshot.invalidFields.any { key -> key in when (group) {
-            ServerSettingsGroup.RECORDING -> setOf("pre_event_seconds", "post_event_seconds", "retention_days", "max_storage_gb")
-            ServerSettingsGroup.LIVE -> setOf("snapshot_refresh_ms", "detection_status_refresh_ms")
-            ServerSettingsGroup.GPU -> setOf("gpu_temp_warn_c", "gpu_temp_critical_c")
-        } }) {
-            _state.update { it.copy(error = "Correct the highlighted values before saving.") }
-            return
-        }
-        val body = when (group) {
-            ServerSettingsGroup.RECORDING -> snapshot.recording
-            ServerSettingsGroup.LIVE -> snapshot.live
-            ServerSettingsGroup.GPU -> snapshot.system
-        }
-        val keys = when (group) {
-            ServerSettingsGroup.RECORDING -> setOf("pre_event_seconds", "post_event_seconds", "retention_days", "max_storage_gb", "auto_purge_enabled")
-            ServerSettingsGroup.LIVE -> setOf("snapshot_refresh_ms", "detection_status_refresh_ms", "background_detection_enabled", "adaptive_detection_enabled")
-            ServerSettingsGroup.GPU -> setOf("gpu_temp_warn_c", "gpu_temp_critical_c")
-        }
-        // Send only the fields this editor knows about. The server merges partial
-        // payloads with its effective config, preserving newer/unknown fields.
-        val payload = JsonObject(body.filterKeys { it in keys })
+        val payload = snapshot.payload(group)
         val validation = validateServerSettings(group, payload)
         if (validation != null) {
             _state.update { it.copy(message = null, error = validation) }
             return
         }
+        _state.update { it.copy(saving = group, error = null, message = null) }
         viewModelScope.launch {
-            _state.update { it.copy(saving = group, error = null, message = null) }
             repository.updateServerSettings(group, payload)
                 .onSuccess {
-                    _state.update { it.copy(saving = null, message = "${group.label} saved.") }
-                    // Server-side validation is authoritative; refresh normalized values.
-                    reloadAfterSave()
+                    // Keep the save in flight through normalization so two
+                    // saves cannot reconcile responses out of order.
+                    val refreshed = repository.editableServerSettings().getOrNull()
+                    _state.update { it.saved(group, snapshot, payload, refreshed) }
                 }
                 .onFailure { cause -> _state.update { it.copy(saving = null, error = cause.friendlyMessage()) } }
         }
     }
+}
 
-    private suspend fun reloadAfterSave() {
-        repository.editableServerSettings().onSuccess { all ->
-            _state.update { it.copy(
-                recording = all["recording"] as? JsonObject ?: it.recording,
-                live = all["live"] as? JsonObject ?: it.live,
-                system = all["system"] as? JsonObject ?: it.system,
-            ) }
-        }
-    }
+private val ServerSettingsGroup.section: String get() = when (this) {
+    ServerSettingsGroup.RECORDING -> "recording"
+    ServerSettingsGroup.LIVE -> "live"
+    ServerSettingsGroup.GPU -> "system"
+}
 
-    fun clearError() { _state.update { it.copy(error = null) } }
+private val ServerSettingsGroup.numericKeys: Set<String> get() = when (this) {
+    ServerSettingsGroup.RECORDING -> setOf("pre_event_seconds", "post_event_seconds", "retention_days", "max_storage_gb")
+    ServerSettingsGroup.LIVE -> setOf("snapshot_refresh_ms", "detection_status_refresh_ms")
+    ServerSettingsGroup.GPU -> setOf("gpu_temp_warn_c", "gpu_temp_critical_c")
+}
+
+private val ServerSettingsGroup.editableKeys: Set<String> get() = numericKeys + when (this) {
+    ServerSettingsGroup.RECORDING -> setOf("auto_purge_enabled")
+    ServerSettingsGroup.LIVE -> setOf("background_detection_enabled", "adaptive_detection_enabled")
+    ServerSettingsGroup.GPU -> emptySet()
 }
 
 internal val ServerSettingsGroup.label: String get() = when (this) {
@@ -144,9 +138,6 @@ internal val ServerSettingsGroup.label: String get() = when (this) {
     ServerSettingsGroup.LIVE -> "Live settings"
     ServerSettingsGroup.GPU -> "GPU thresholds"
 }
-
-private fun JsonObject.withField(key: String, value: JsonPrimitive): JsonObject =
-    JsonObject(this + (key to value))
 
 /** Mirror the ranges from daygle-ai-camera/app/payload_validators.py. */
 internal fun validateServerSettings(group: ServerSettingsGroup, fields: JsonObject): String? {

@@ -27,11 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +39,7 @@ import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.ui.components.SettingsSection
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -59,6 +55,9 @@ fun ServerSettingsScreen(
     viewModel: ServerSettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val recording = state.values(ServerSettingsGroup.RECORDING)
+    val live = state.values(ServerSettingsGroup.LIVE)
+    val system = state.values(ServerSettingsGroup.GPU)
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -83,26 +82,26 @@ fun ServerSettingsScreen(
             }
             state.error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { viewModel.clearError(); viewModel.reload() }) { Text("Retry / Reload") }
+                TextButton(onClick = viewModel::reload, enabled = state.saving == null) { Text("Retry / Reload") }
             }
             state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-            if (!state.loading && state.recording.isNotEmpty()) {
+            if (!state.loading && recording.isNotEmpty()) {
                 SettingsSection(title = "Recording & Retention", icon = Icons.Filled.Videocam) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NumberField("Pre-event buffer (seconds)", state.recording, "pre_event_seconds", 0..300, viewModel::markInvalid) {
-                            viewModel.setInt(ServerSettingsGroup.RECORDING, "pre_event_seconds", it)
+                        NumberField("Pre-event buffer (seconds)", recording, "pre_event_seconds", 0..300) {
+                            viewModel.setNumber("pre_event_seconds", it)
                         }
-                        NumberField("Post-event buffer (seconds)", state.recording, "post_event_seconds", 0..300, viewModel::markInvalid) {
-                            viewModel.setInt(ServerSettingsGroup.RECORDING, "post_event_seconds", it)
+                        NumberField("Post-event buffer (seconds)", recording, "post_event_seconds", 0..300) {
+                            viewModel.setNumber("post_event_seconds", it)
                         }
-                        NumberField("Retention (days)", state.recording, "retention_days", 1..3650, viewModel::markInvalid) {
-                            viewModel.setInt(ServerSettingsGroup.RECORDING, "retention_days", it)
+                        NumberField("Retention (days)", recording, "retention_days", 1..3650) {
+                            viewModel.setNumber("retention_days", it)
                         }
-                        NumberField("Maximum storage (GB)", state.recording, "max_storage_gb", 1..100000, viewModel::markInvalid) {
-                            viewModel.setInt(ServerSettingsGroup.RECORDING, "max_storage_gb", it)
+                        NumberField("Maximum storage (GB)", recording, "max_storage_gb", 1..100000) {
+                            viewModel.setNumber("max_storage_gb", it)
                         }
-                        BooleanField("Automatic cleanup", state.recording, "auto_purge_enabled") {
-                            viewModel.setBoolean(ServerSettingsGroup.RECORDING, "auto_purge_enabled", it)
+                        BooleanField("Automatic cleanup", recording, "auto_purge_enabled") {
+                            viewModel.setBoolean("auto_purge_enabled", it)
                         }
                         Text("Recording changes may restart capture services.", style = MaterialTheme.typography.bodySmall)
                         SaveGroup("Save Recording", state.saving, ServerSettingsGroup.RECORDING) {
@@ -112,17 +111,17 @@ fun ServerSettingsScreen(
                 }
                 SettingsSection(title = "Live Detection", icon = Icons.Filled.Settings) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NumberField("Snapshot refresh (ms)", state.live, "snapshot_refresh_ms", 150..5000, viewModel::markInvalid) {
-                            viewModel.setInt(ServerSettingsGroup.LIVE, "snapshot_refresh_ms", it)
+                        NumberField("Snapshot refresh (ms)", live, "snapshot_refresh_ms", 150..5000) {
+                            viewModel.setNumber("snapshot_refresh_ms", it)
                         }
-                        NumberField("Detection status refresh (ms)", state.live, "detection_status_refresh_ms", 100..15000, viewModel::markInvalid) {
-                            viewModel.setInt(ServerSettingsGroup.LIVE, "detection_status_refresh_ms", it)
+                        NumberField("Detection status refresh (ms)", live, "detection_status_refresh_ms", 100..15000) {
+                            viewModel.setNumber("detection_status_refresh_ms", it)
                         }
-                        BooleanField("Background detection", state.live, "background_detection_enabled") {
-                            viewModel.setBoolean(ServerSettingsGroup.LIVE, "background_detection_enabled", it)
+                        BooleanField("Background detection", live, "background_detection_enabled") {
+                            viewModel.setBoolean("background_detection_enabled", it)
                         }
-                        BooleanField("Adaptive detection cadence", state.live, "adaptive_detection_enabled") {
-                            viewModel.setBoolean(ServerSettingsGroup.LIVE, "adaptive_detection_enabled", it)
+                        BooleanField("Adaptive detection cadence", live, "adaptive_detection_enabled") {
+                            viewModel.setBoolean("adaptive_detection_enabled", it)
                         }
                         SaveGroup("Save Live Settings", state.saving, ServerSettingsGroup.LIVE) {
                             viewModel.save(ServerSettingsGroup.LIVE)
@@ -131,11 +130,11 @@ fun ServerSettingsScreen(
                 }
                 SettingsSection(title = "GPU Temperature Alerts", icon = Icons.Filled.Thermostat) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NumberField("Warning threshold (°C)", state.system, "gpu_temp_warn_c", 30..120, viewModel::markInvalid) {
-                            viewModel.setInt(ServerSettingsGroup.GPU, "gpu_temp_warn_c", it)
+                        NumberField("Warning threshold (°C)", system, "gpu_temp_warn_c", 30..120) {
+                            viewModel.setNumber("gpu_temp_warn_c", it)
                         }
-                        NumberField("Critical threshold (°C)", state.system, "gpu_temp_critical_c", 40..150, viewModel::markInvalid) {
-                            viewModel.setInt(ServerSettingsGroup.GPU, "gpu_temp_critical_c", it)
+                        NumberField("Critical threshold (°C)", system, "gpu_temp_critical_c", 40..150) {
+                            viewModel.setNumber("gpu_temp_critical_c", it)
                         }
                         SaveGroup("Save GPU Settings", state.saving, ServerSettingsGroup.GPU) {
                             viewModel.save(ServerSettingsGroup.GPU)
@@ -153,21 +152,13 @@ private fun NumberField(
     data: JsonObject,
     key: String,
     allowed: IntRange,
-    onValidityChange: (String, Boolean) -> Unit,
     onChange: (String) -> Unit,
 ) {
-    val serverValue = data[key]?.jsonPrimitive?.intOrNull?.toString().orEmpty()
-    // Remember the draft so typing/deleting a digit does not reset the cursor.
-    var draft by remember(key) { mutableStateOf(serverValue) }
-    LaunchedEffect(serverValue) { draft = serverValue }
+    val draft = (data[key] as? JsonPrimitive)?.content.orEmpty()
     OutlinedTextField(
         value = draft,
         onValueChange = { next ->
-            if (next.isEmpty() || next.toIntOrNull() != null) {
-                draft = next
-                onValidityChange(key, next.toIntOrNull()?.let { it !in allowed } ?: true)
-                next.toIntOrNull()?.let { onChange(next) }
-            }
+            if (next.all { it in '0'..'9' }) onChange(next)
         },
         label = { Text(label) },
         isError = draft.toIntOrNull()?.let { it !in allowed } ?: true,
