@@ -9,12 +9,17 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.daygle.aicamera.data.model.PushSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 // A corrupt file (e.g. a write cut short by a crash or full disk) is reset
 // rather than failing every read, which would crash the app on each launch.
@@ -25,6 +30,7 @@ private val Context.notificationDataStore: DataStore<Preferences> by preferences
 
 private const val NTFY_USERNAME_SECRET_KEY = "ntfy_username"
 private const val NTFY_PASSWORD_SECRET_KEY = "ntfy_password"
+private const val BOUND_NTFY_CREDENTIALS_KEY = "ntfy_bound_credentials"
 
 /**
  * The ntfy subscription the app listens to for detection alerts. The server
@@ -64,12 +70,30 @@ data class NotificationConfig(
             "username=$username, password=***, followServer=$followServer, userTopic=$userTopic)"
 }
 
+/**
+ * Store the endpoint and its credential pair together in one encrypted
+ * record. DataStore and the Keystore-backed store are separate: a crash or
+ * read between their writes must not attach credentials to another endpoint.
+ */
+@Serializable
+internal data class BoundNtfyCredentials(
+    val endpoint: String,
+    val username: String,
+    val password: String,
+) {
+    fun forEndpoint(serverUrl: String): BoundNtfyCredentials? =
+        takeIf { sameNtfyEndpoint(endpoint, serverUrl) }
+
+    override fun toString(): String = "BoundNtfyCredentials(***)"
+}
+
 class NotificationSettingsStore(private val context: Context) {
 
     private val secrets = SecretStore(context)
 
-    /** Whether the legacy plaintext credentials were already migrated. */
-    @Volatile
+    // The Hilt-provided store is a singleton. Serialize readers/writers and
+    // migration so a background refresh cannot clobber a concurrent UI save.
+    private val writeMutex = Mutex()
     private var legacyCredentialsMigrated = false
 
     private object Keys {
@@ -85,48 +109,89 @@ class NotificationSettingsStore(private val context: Context) {
 
     // Secret decryption touches the Keystore, so keep it off the main thread.
     val config: Flow<NotificationConfig> = context.notificationDataStore.data.map { prefs ->
+        val endpoint = prefs[Keys.SERVER_URL].orEmpty()
+        val credentials = readBoundCredentials()?.forEndpoint(endpoint)
         NotificationConfig(
             enabled = prefs[Keys.ENABLED] ?: false,
-            serverUrl = prefs[Keys.SERVER_URL].orEmpty(),
+            serverUrl = endpoint,
             topic = prefs[Keys.TOPIC].orEmpty(),
-            username = secrets.read(NTFY_USERNAME_SECRET_KEY) ?: prefs[Keys.USERNAME].orEmpty(),
-            password = secrets.read(NTFY_PASSWORD_SECRET_KEY) ?: prefs[Keys.PASSWORD].orEmpty(),
+            username = credentials?.username.orEmpty(),
+            password = credentials?.password.orEmpty(),
             followServer = prefs[Keys.FOLLOW_SERVER],
             userTopic = prefs[Keys.USER_TOPIC].orEmpty(),
         )
     }.flowOn(Dispatchers.IO)
 
-    suspend fun current(): NotificationConfig {
-        migrateLegacyCredentials()
-        return config.first()
+    private fun readBoundCredentials(): BoundNtfyCredentials? =
+        secrets.read(BOUND_NTFY_CREDENTIALS_KEY)?.let { raw ->
+            runCatching { Json.decodeFromString(BoundNtfyCredentials.serializer(), raw) }.getOrNull()
+        }
+
+    private fun writeBoundCredentials(endpoint: String, username: String, password: String) {
+        secrets.write(
+            BOUND_NTFY_CREDENTIALS_KEY,
+            Json.encodeToString(BoundNtfyCredentials.serializer(), BoundNtfyCredentials(endpoint, username, password)),
+        )
     }
 
-    /**
-     * Legacy plaintext credentials are migrated once per process: the listener
-     * re-reads these settings on every reconnect, so repeating the extra
-     * DataStore read and Keystore writes each time would be wasted work.
-     */
-    private suspend fun migrateLegacyCredentials(): Unit = withContext(Dispatchers.IO) {
-        if (legacyCredentialsMigrated) return@withContext
-        val legacy = context.notificationDataStore.data.first()
-        // `config` still falls back to the legacy values if a write below
-        // fails, so there is nothing to retry within this process.
-        legacyCredentialsMigrated = true
-        val username = legacy[Keys.USERNAME]
-        val password = legacy[Keys.PASSWORD]
-        if (username == null && password == null) return@withContext
-
-        if (username != null) secrets.write(NTFY_USERNAME_SECRET_KEY, username)
-        if (password != null) secrets.write(NTFY_PASSWORD_SECRET_KEY, password)
-        context.notificationDataStore.edit { prefs ->
-            prefs.remove(Keys.USERNAME)
-            prefs.remove(Keys.PASSWORD)
+    suspend fun current(): NotificationConfig = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            migrateLegacyCredentials()
+            config.first()
         }
     }
 
+    /** Apply a server read against the current settings, under the same lock as a UI save. */
+    suspend fun followServer(server: PushSettings): Boolean = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            migrateLegacyCredentials()
+            val updated = followServerSettings(config.first(), server) ?: return@withLock false
+            saveLocked(updated)
+            true
+        }
+    }
+
+    /**
+     * Migrate both legacy plaintext and the older split encrypted credentials.
+     * Once the bound record exists it is authoritative, even if its endpoint
+     * differs from DataStore (e.g. an interrupted save). Never fall back to the
+     * old unbound credentials in that case.
+     */
+    private suspend fun migrateLegacyCredentials() {
+        if (legacyCredentialsMigrated) return
+        val legacy = context.notificationDataStore.data.first()
+        if (secrets.read(BOUND_NTFY_CREDENTIALS_KEY) == null) {
+            val username = secrets.read(NTFY_USERNAME_SECRET_KEY) ?: legacy[Keys.USERNAME]
+            val password = secrets.read(NTFY_PASSWORD_SECRET_KEY) ?: legacy[Keys.PASSWORD]
+            if (username != null || password != null) {
+                writeBoundCredentials(legacy[Keys.SERVER_URL].orEmpty(), username.orEmpty(), password.orEmpty())
+            }
+        }
+        removeLegacySecrets()
+        if (legacy[Keys.USERNAME] != null || legacy[Keys.PASSWORD] != null) {
+            context.notificationDataStore.edit { prefs ->
+                prefs.remove(Keys.USERNAME)
+                prefs.remove(Keys.PASSWORD)
+            }
+        }
+        legacyCredentialsMigrated = true
+    }
+
+    private fun removeLegacySecrets() {
+        secrets.remove(NTFY_USERNAME_SECRET_KEY)
+        secrets.remove(NTFY_PASSWORD_SECRET_KEY)
+    }
+
     suspend fun save(config: NotificationConfig): Unit = withContext(Dispatchers.IO) {
-        secrets.write(NTFY_USERNAME_SECRET_KEY, config.username.trim())
-        secrets.write(NTFY_PASSWORD_SECRET_KEY, config.password)
+        writeMutex.withLock { saveLocked(config) }
+    }
+
+    private suspend fun saveLocked(config: NotificationConfig) {
+        // Publish the encrypted record first. While DataStore still contains
+        // the previous endpoint, the new pair will not match and cannot be
+        // used. If the process dies between writes, fail closed.
+        writeBoundCredentials(config.serverUrl.trim(), config.username.trim(), config.password)
+        removeLegacySecrets()
         context.notificationDataStore.edit { prefs ->
             prefs[Keys.ENABLED] = config.enabled
             prefs[Keys.SERVER_URL] = config.serverUrl.trim()
@@ -136,11 +201,14 @@ class NotificationSettingsStore(private val context: Context) {
             prefs.remove(Keys.USERNAME)
             prefs.remove(Keys.PASSWORD)
         }
+        legacyCredentialsMigrated = true
     }
 
     suspend fun clear(): Unit = withContext(Dispatchers.IO) {
-        context.notificationDataStore.edit { it.clear() }
-        secrets.remove(NTFY_USERNAME_SECRET_KEY)
-        secrets.remove(NTFY_PASSWORD_SECRET_KEY)
+        writeMutex.withLock {
+            context.notificationDataStore.edit { it.clear() }
+            secrets.remove(BOUND_NTFY_CREDENTIALS_KEY)
+            removeLegacySecrets()
+        }
     }
 }
