@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -275,10 +276,15 @@ fun TimelineScreen(
                     val density = LocalDensity.current
                     val firstMinute = listOf(data.objectSegments, data.soundSegments, data.motionSegments)
                         .flatten().minOfOrNull { it.startMinute }
-                    LaunchedEffect(data.date, firstMinute) {
-                        if (firstMinute != null) {
+                    // Scroll once per day, after that day's rows have arrived:
+                    // while refreshing, the previous day's rows are still shown,
+                    // and a filter toggle or refresh must not move the user.
+                    var scrolledForDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+                    LaunchedEffect(data.date, data.refreshing, firstMinute) {
+                        if (!data.refreshing && firstMinute != null && scrolledForDate != data.date) {
                             val minute = (firstMinute - LEAD_IN_MINUTES).coerceAtLeast(0f)
                             laneScroll.scrollTo(with(density) { (minute * minuteWidth).dp.roundToPx() })
+                            scrolledForDate = data.date
                         }
                     }
 

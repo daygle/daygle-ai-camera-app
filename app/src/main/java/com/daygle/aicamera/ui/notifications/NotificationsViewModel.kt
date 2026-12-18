@@ -76,26 +76,37 @@ class NotificationsViewModel @Inject constructor(
 
     init {
         initialLoadJob = viewModelScope.launch {
-            val config = suspendRunCatching { store.current() }.getOrElse {
-                loadFailed = true
-                Log.w(TAG, "Could not read the alert settings", it)
+            if (!loadSaved()) {
                 _state.update { s -> s.copy(message = "Couldn't read the saved alert settings.") }
-                return@launch
-            }
-            val touched = touchedFields.toSet()
-            _state.update { s ->
-                s.copy(
-                    enabled = if (Field.ENABLED in touched) s.enabled else config.enabled,
-                    serverUrl = if (Field.SERVER_URL in touched) s.serverUrl else config.serverUrl,
-                    topic = if (Field.TOPIC in touched) s.topic else config.topic,
-                    username = if (Field.USERNAME in touched) s.username else config.username,
-                    password = if (Field.PASSWORD in touched) s.password else config.password,
-                    followServer = if (Field.FOLLOW_SERVER in touched) s.followServer else config.followServer != false,
-                    userTopic = if (Field.USER_TOPIC in touched) s.userTopic else config.userTopic,
-                )
             }
         }
         watchConnectivity()
+    }
+
+    /**
+     * Read the saved settings into every field the user has not changed yet.
+     * Returns false (and sets [loadFailed]) when they could not be read.
+     */
+    private suspend fun loadSaved(): Boolean {
+        val config = suspendRunCatching { store.current() }.getOrElse {
+            loadFailed = true
+            Log.w(TAG, "Could not read the alert settings", it)
+            return false
+        }
+        loadFailed = false
+        val touched = touchedFields.toSet()
+        _state.update { s ->
+            s.copy(
+                enabled = if (Field.ENABLED in touched) s.enabled else config.enabled,
+                serverUrl = if (Field.SERVER_URL in touched) s.serverUrl else config.serverUrl,
+                topic = if (Field.TOPIC in touched) s.topic else config.topic,
+                username = if (Field.USERNAME in touched) s.username else config.username,
+                password = if (Field.PASSWORD in touched) s.password else config.password,
+                followServer = if (Field.FOLLOW_SERVER in touched) s.followServer else config.followServer != false,
+                userTopic = if (Field.USER_TOPIC in touched) s.userTopic else config.userTopic,
+            )
+        }
+        return true
     }
 
     /**
@@ -280,7 +291,10 @@ class NotificationsViewModel @Inject constructor(
         viewModelScope.launch {
             // Wait for the saved settings so untouched fields are not saved as blanks.
             initialLoadJob.join()
-            if (loadFailed) {
+            // A failed read is retried; if it still fails, save only when the
+            // user has entered settings themselves (e.g. re-entering them after
+            // the stored copy became unreadable), never a blank form.
+            if (loadFailed && !loadSaved() && touchedFields.none { it != Field.ENABLED }) {
                 _state.update {
                     it.copy(enabled = enabledBefore, message = "Couldn't read the saved alert settings. Try again.")
                 }
