@@ -79,6 +79,6 @@ class FormatTest {
                 com.daygle.aicamera.data.model.Detection("motion", 0.5),
             )
         )
-        assertEquals("Person (92%), Motion · 3.4%, Motion (50%)", summary)
+        assertEquals("Person (92%), Motion (3.4%), Motion (50%)", summary)
     }
 }

@@ -184,7 +184,7 @@ fun formatMotionFraction(fraction: Double): String {
 }
 
 /**
- * One-line detection summary, e.g. "Person (92%), Motion · 3.4%". Motion shows
+ * One-line detection summary, e.g. "Person (92%), Motion (3.4%)". Motion shows
  * the share of the zone that changed when the server recorded it, since its
  * confidence is capped at 100% for most movement.
  */
@@ -192,7 +192,7 @@ fun formatDetectionSummary(detections: List<Detection>): String =
     detections.joinToString(", ") { detection ->
         val fraction = detection.motionFraction
         if (fraction != null && isMotionLabel(detection.label)) {
-            "${formatEventLabel(detection.label)} · ${formatMotionFraction(fraction)}"
+            "${formatEventLabel(detection.label)} (${formatMotionFraction(fraction)})"
         } else {
             "${formatEventLabel(detection.label)} (${(detection.confidence * 100).toInt()}%)" +
                 aiVerdictMark(detection.aiStatus) +
