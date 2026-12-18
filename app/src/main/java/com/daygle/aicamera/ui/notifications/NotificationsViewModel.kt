@@ -64,31 +64,35 @@ class NotificationsViewModel @Inject constructor(
     /** Whether the admin's test recipients have been read from the server. */
     private var targetsLoaded = false
     private var targetsJob: Job? = null
-    /** Set once the user edits a field, so a late load cannot overwrite their input. */
-    private var userEdited = false
+    /** Fields the user changed before the saved settings finished loading. */
+    private val touchedFields = mutableSetOf<Field>()
     /** True when the saved config could not be read; saving would overwrite it with blanks. */
     private var loadFailed = false
+    private val initialLoadJob: Job
+
+    private enum class Field {
+        ENABLED, SERVER_URL, TOPIC, USERNAME, PASSWORD, FOLLOW_SERVER, USER_TOPIC
+    }
 
     init {
-        viewModelScope.launch {
+        initialLoadJob = viewModelScope.launch {
             val config = suspendRunCatching { store.current() }.getOrElse {
                 loadFailed = true
                 Log.w(TAG, "Could not read the alert settings", it)
                 _state.update { s -> s.copy(message = "Couldn't read the saved alert settings.") }
                 return@launch
             }
-            if (!userEdited) {
-                _state.update {
-                    it.copy(
-                        enabled = config.enabled,
-                        serverUrl = config.serverUrl,
-                        topic = config.topic,
-                        username = config.username,
-                        password = config.password,
-                        followServer = config.followServer != false,
-                        userTopic = config.userTopic,
-                    )
-                }
+            val touched = touchedFields.toSet()
+            _state.update { s ->
+                s.copy(
+                    enabled = if (Field.ENABLED in touched) s.enabled else config.enabled,
+                    serverUrl = if (Field.SERVER_URL in touched) s.serverUrl else config.serverUrl,
+                    topic = if (Field.TOPIC in touched) s.topic else config.topic,
+                    username = if (Field.USERNAME in touched) s.username else config.username,
+                    password = if (Field.PASSWORD in touched) s.password else config.password,
+                    followServer = if (Field.FOLLOW_SERVER in touched) s.followServer else config.followServer != false,
+                    userTopic = if (Field.USER_TOPIC in touched) s.userTopic else config.userTopic,
+                )
             }
         }
         watchConnectivity()
@@ -194,15 +198,30 @@ class NotificationsViewModel @Inject constructor(
      * way the choice is kept by the next save.
      */
     fun setFollowServer(follow: Boolean) {
-        userEdited = true
+        touchedFields += Field.FOLLOW_SERVER
         _state.update { it.copy(followServer = follow, message = null) }
         if (follow) autofillFromServer()
     }
 
-    fun onServerUrl(value: String) { userEdited = true; _state.update { it.copy(serverUrl = value, message = null) } }
-    fun onTopic(value: String) { userEdited = true; _state.update { it.copy(topic = value, message = null) } }
-    fun onUsername(value: String) { userEdited = true; _state.update { it.copy(username = value, message = null) } }
-    fun onPassword(value: String) { userEdited = true; _state.update { it.copy(password = value, message = null) } }
+    fun onServerUrl(value: String) {
+        touchedFields += Field.SERVER_URL
+        _state.update { it.copy(serverUrl = value, message = null) }
+    }
+
+    fun onTopic(value: String) {
+        touchedFields += Field.TOPIC
+        _state.update { it.copy(topic = value, message = null) }
+    }
+
+    fun onUsername(value: String) {
+        touchedFields += Field.USERNAME
+        _state.update { it.copy(username = value, message = null) }
+    }
+
+    fun onPassword(value: String) {
+        touchedFields += Field.PASSWORD
+        _state.update { it.copy(password = value, message = null) }
+    }
 
     /** Pull the ntfy server/topic (and credentials, if the account is admin) from the server. */
     private fun autofillFromServer() {
@@ -210,6 +229,13 @@ class NotificationsViewModel @Inject constructor(
         viewModelScope.launch {
             repository.pushSettings()
                 .onSuccess { push ->
+                    // The server's values are authoritative; a late saved-config
+                    // load must not overwrite them.
+                    if (!push.serverUrl.isNullOrBlank()) touchedFields += Field.SERVER_URL
+                    if (!push.topic.isNullOrBlank()) touchedFields += Field.TOPIC
+                    if (!push.username.isNullOrBlank()) touchedFields += Field.USERNAME
+                    if (!push.password.isNullOrBlank()) touchedFields += Field.PASSWORD
+                    touchedFields += Field.USER_TOPIC
                     _state.update {
                         it.copy(
                             discovering = false,
@@ -237,24 +263,41 @@ class NotificationsViewModel @Inject constructor(
 
     /** Persist the config and start/stop the listener. [enabled] reflects the switch. */
     fun commit(enabled: Boolean, onSaved: (Boolean) -> Unit) {
-        if (loadFailed && !userEdited) {
-            _state.update { it.copy(message = "Couldn't read the saved alert settings. Try again.") }
-            return
+        touchedFields += Field.ENABLED
+        persist(enabled, onSaved)
+    }
+
+    /** Save the current settings without changing whether alerts are enabled. */
+    fun save(onSaved: (Boolean) -> Unit) {
+        persist(null, onSaved)
+    }
+
+    private fun persist(requestedEnabled: Boolean?, onSaved: (Boolean) -> Unit) {
+        val enabledBefore = _state.value.enabled
+        if (requestedEnabled != null) {
+            _state.update { it.copy(enabled = requestedEnabled && it.canEnable) }
         }
-        userEdited = true
-        val s = _state.value
-        val previousEnabled = s.enabled
-        val config = NotificationConfig(
-            enabled = enabled && s.canEnable,
-            serverUrl = s.serverUrl,
-            topic = s.topic,
-            username = s.username,
-            password = s.password,
-            followServer = s.followServer,
-            userTopic = s.userTopic,
-        )
-        _state.update { it.copy(enabled = config.enabled) }
         viewModelScope.launch {
+            // Wait for the saved settings so untouched fields are not saved as blanks.
+            initialLoadJob.join()
+            if (loadFailed) {
+                _state.update {
+                    it.copy(enabled = enabledBefore, message = "Couldn't read the saved alert settings. Try again.")
+                }
+                return@launch
+            }
+            val s = _state.value
+            val previousEnabled = if (requestedEnabled != null) enabledBefore else s.enabled
+            val config = NotificationConfig(
+                enabled = (requestedEnabled ?: s.enabled) && s.canEnable,
+                serverUrl = s.serverUrl,
+                topic = s.topic,
+                username = s.username,
+                password = s.password,
+                followServer = s.followServer,
+                userTopic = s.userTopic,
+            )
+            _state.update { it.copy(enabled = config.enabled) }
             suspendRunCatching {
                 store.save(config)
                 PushController.sync(getApplication<Application>(), resync = true)

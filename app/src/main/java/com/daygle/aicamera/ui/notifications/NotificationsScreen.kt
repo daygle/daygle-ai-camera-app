@@ -242,7 +242,7 @@ fun NotificationsScreen(
                     }
 
                     Button(
-                        onClick = { viewModel.commit(enabled = state.enabled) { } },
+                        onClick = { viewModel.save { } },
                         enabled = state.canEnable,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp)
