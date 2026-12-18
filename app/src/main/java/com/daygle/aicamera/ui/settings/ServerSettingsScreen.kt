@@ -2,7 +2,6 @@ package com.daygle.aicamera.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -157,7 +157,8 @@ private fun NumberField(
 ) {
     val serverValue = data[key]?.jsonPrimitive?.intOrNull?.toString().orEmpty()
     // Remember the draft so typing/deleting a digit does not reset the cursor.
-    var draft by remember(key, serverValue) { mutableStateOf(serverValue) }
+    var draft by remember(key) { mutableStateOf(serverValue) }
+    LaunchedEffect(serverValue) { draft = serverValue }
     OutlinedTextField(
         value = draft,
         onValueChange = { next ->
@@ -167,7 +168,8 @@ private fun NumberField(
             }
         },
         label = { Text(label) },
-        supportingText = { Text("${allowed.first}–${allowed.last}") },
+        isError = draft.toIntOrNull()?.let { it !in allowed } ?: true,
+        supportingText = { Text("Allowed: ${allowed.first}–${allowed.last}") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth(),
