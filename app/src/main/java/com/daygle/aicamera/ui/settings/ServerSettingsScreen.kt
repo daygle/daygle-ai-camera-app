@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
@@ -24,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -31,6 +35,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,13 +49,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.ui.components.SettingsSection
+import kotlinx.coroutines.flow.collect
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -198,6 +204,7 @@ fun ServerSettingsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingEditor(field: SettingField, value: JsonElement?, enabled: Boolean, onChange: (JsonPrimitive) -> Unit) {
     val raw = field.display(value)
@@ -231,21 +238,45 @@ private fun SettingEditor(field: SettingField, value: JsonElement?, enabled: Boo
                 }
             }
         }
+        FieldKind.SECRET -> {
+            // Unlike rememberTextFieldState, this does not save a replacement
+            // credential into Android's saved-instance-state bundle.
+            val secureState = remember { TextFieldState(raw) }
+            val currentRaw by rememberUpdatedState(raw)
+            val currentOnChange by rememberUpdatedState(onChange)
+            LaunchedEffect(raw) {
+                if (secureState.text.toString() != raw) {
+                    secureState.setTextAndPlaceCursorAtEnd(raw)
+                }
+            }
+            LaunchedEffect(secureState) {
+                snapshotFlow { secureState.text.toString() }.collect { text ->
+                    if (text != currentRaw) currentOnChange(JsonPrimitive(text))
+                }
+            }
+            OutlinedSecureTextField(
+                state = secureState,
+                label = { Text(field.label) },
+                enabled = enabled,
+                textObfuscationMode = TextObfuscationMode.Hidden,
+                supportingText = { field.hint?.let { Text(it) } },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         else -> OutlinedTextField(
             value = raw,
             onValueChange = { onChange(JsonPrimitive(it)) },
             label = { Text(field.label) },
             enabled = enabled,
             singleLine = true,
-            isError = value != null && !(field.kind == FieldKind.SECRET && raw.isBlank()) && field.parse(value) == null,
+            isError = value != null && field.parse(value) == null,
             supportingText = { field.hint?.let { Text(it) } },
             keyboardOptions = KeyboardOptions(keyboardType = when (field.kind) {
                 FieldKind.INTEGER -> KeyboardType.Number
                 FieldKind.DECIMAL -> KeyboardType.Decimal
-                FieldKind.SECRET -> KeyboardType.Password
                 else -> KeyboardType.Text
             }),
-            visualTransformation = if (field.kind == FieldKind.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
             modifier = Modifier.fillMaxWidth(),
         )
     }

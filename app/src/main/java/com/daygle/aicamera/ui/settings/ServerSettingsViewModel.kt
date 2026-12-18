@@ -143,7 +143,7 @@ class ServerSettingsViewModel @Inject constructor(
         val field = group.fields.firstOrNull { it.key == key } ?: return
         _state.update {
             val fullKey = draftKey(group, key)
-            val nextDrafts = if (field.kind == FieldKind.SECRET && value.content.isBlank())
+            val nextDrafts = if (field.kind == FieldKind.SECRET && value.content.isEmpty())
                 it.drafts - fullKey else it.drafts + (fullKey to value)
             it.copy(drafts = nextDrafts, error = null, message = null)
         }
