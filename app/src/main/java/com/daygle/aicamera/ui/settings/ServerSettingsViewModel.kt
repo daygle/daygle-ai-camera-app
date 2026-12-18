@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.ui.friendlyMessage
-import dagger.hilt.android.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +25,7 @@ data class ServerSettingsUiState(
     val recording: JsonObject = JsonObject(emptyMap()),
     val live: JsonObject = JsonObject(emptyMap()),
     val system: JsonObject = JsonObject(emptyMap()),
+    val invalidFields: Set<String> = emptySet(),
 ) {
     val ready: Boolean get() = !loading
 }
@@ -62,12 +62,17 @@ class ServerSettingsViewModel @Inject constructor(
         // not sent to the server (where the validator will reject them).
         val number = raw.toIntOrNull() ?: return
         _state.update { state ->
+            val current = state.copy(invalidFields = state.invalidFields - key, error = null)
             when (group) {
-                ServerSettingsGroup.RECORDING -> state.copy(recording = state.recording.withField(key, JsonPrimitive(number)), message = null)
-                ServerSettingsGroup.LIVE -> state.copy(live = state.live.withField(key, JsonPrimitive(number)), message = null)
-                ServerSettingsGroup.GPU -> state.copy(system = state.system.withField(key, JsonPrimitive(number)), message = null)
+                ServerSettingsGroup.RECORDING -> current.copy(recording = current.recording.withField(key, JsonPrimitive(number)), message = null)
+                ServerSettingsGroup.LIVE -> current.copy(live = current.live.withField(key, JsonPrimitive(number)), message = null)
+                ServerSettingsGroup.GPU -> current.copy(system = current.system.withField(key, JsonPrimitive(number)), message = null)
             }
         }
+    }
+
+    fun markInvalid(key: String, invalid: Boolean) {
+        _state.update { it.copy(invalidFields = if (invalid) it.invalidFields + key else it.invalidFields - key) }
     }
 
     fun setBoolean(group: ServerSettingsGroup, key: String, checked: Boolean) {
@@ -83,6 +88,14 @@ class ServerSettingsViewModel @Inject constructor(
     fun save(group: ServerSettingsGroup) {
         val snapshot = _state.value
         if (snapshot.loading || snapshot.saving != null) return
+        if (snapshot.invalidFields.any { key -> key in when (group) {
+            ServerSettingsGroup.RECORDING -> setOf("pre_event_seconds", "post_event_seconds", "retention_days", "max_storage_gb")
+            ServerSettingsGroup.LIVE -> setOf("snapshot_refresh_ms", "detection_status_refresh_ms")
+            ServerSettingsGroup.GPU -> setOf("gpu_temp_warn_c", "gpu_temp_critical_c")
+        } }) {
+            _state.update { it.copy(error = "Correct the highlighted values before saving.") }
+            return
+        }
         val body = when (group) {
             ServerSettingsGroup.RECORDING -> snapshot.recording
             ServerSettingsGroup.LIVE -> snapshot.live
@@ -106,10 +119,20 @@ class ServerSettingsViewModel @Inject constructor(
             repository.updateServerSettings(group, payload)
                 .onSuccess {
                     _state.update { it.copy(saving = null, message = "${group.label} saved.") }
-                    // Reload server-normalized values, including validation defaults.
-                    reload()
+                    // Server-side validation is authoritative; refresh normalized values.
+                    reloadAfterSave()
                 }
                 .onFailure { cause -> _state.update { it.copy(saving = null, error = cause.friendlyMessage()) } }
+        }
+    }
+
+    private suspend fun reloadAfterSave() {
+        repository.editableServerSettings().onSuccess { all ->
+            _state.update { it.copy(
+                recording = all["recording"] as? JsonObject ?: it.recording,
+                live = all["live"] as? JsonObject ?: it.live,
+                system = all["system"] as? JsonObject ?: it.system,
+            ) }
         }
     }
 
