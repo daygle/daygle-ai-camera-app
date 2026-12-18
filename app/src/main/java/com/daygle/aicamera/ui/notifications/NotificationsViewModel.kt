@@ -10,6 +10,8 @@ import com.daygle.aicamera.data.NotificationConfig
 import com.daygle.aicamera.data.NotificationSettingsStore
 import com.daygle.aicamera.data.RecipientChannel
 import com.daygle.aicamera.data.defaultPushRecipients
+import com.daygle.aicamera.data.followServerSettings
+import com.daygle.aicamera.data.sameNtfyEndpoint
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.data.onlineStatus
 import com.daygle.aicamera.data.recipientOptions
@@ -216,7 +218,22 @@ class NotificationsViewModel @Inject constructor(
 
     fun onServerUrl(value: String) {
         touchedFields += Field.SERVER_URL
-        _state.update { it.copy(serverUrl = value, message = null) }
+        val previous = _state.value.serverUrl
+        val changedEndpoint = previous != value && !sameNtfyEndpoint(previous, value)
+        if (changedEndpoint) {
+            // Also prevents the initial async load from attaching credentials
+            // for the previous endpoint to the newly edited URL.
+            touchedFields += Field.USERNAME
+            touchedFields += Field.PASSWORD
+        }
+        _state.update {
+            it.copy(
+                serverUrl = value,
+                username = if (changedEndpoint) "" else it.username,
+                password = if (changedEndpoint) "" else it.password,
+                message = null,
+            )
+        }
     }
 
     fun onTopic(value: String) {
@@ -238,26 +255,40 @@ class NotificationsViewModel @Inject constructor(
     private fun autofillFromServer() {
         _state.update { it.copy(discovering = true, message = null) }
         viewModelScope.launch {
+            initialLoadJob.join()
             repository.pushSettings()
                 .onSuccess { push ->
-                    // The server's values are authoritative; a late saved-config
-                    // load must not overwrite them.
-                    if (!push.serverUrl.isNullOrBlank()) touchedFields += Field.SERVER_URL
-                    if (!push.topic.isNullOrBlank()) touchedFields += Field.TOPIC
-                    if (!push.username.isNullOrBlank()) touchedFields += Field.USERNAME
-                    if (!push.password.isNullOrBlank()) touchedFields += Field.PASSWORD
+                    val configured = !push.serverUrl.isNullOrBlank() && !push.topic.isNullOrBlank()
+                    if (configured) {
+                        // Even a cleared credential is authoritative: do not
+                        // let a saved-settings retry restore the previous one.
+                        touchedFields += setOf(Field.SERVER_URL, Field.TOPIC, Field.USERNAME, Field.PASSWORD)
+                    }
                     touchedFields += Field.USER_TOPIC
-                    _state.update {
-                        it.copy(
+                    _state.update { current ->
+                        val local = NotificationConfig(
+                            enabled = current.enabled,
+                            serverUrl = current.serverUrl,
+                            topic = current.topic,
+                            username = current.username,
+                            password = current.password,
+                            followServer = true,
+                            userTopic = current.userTopic,
+                        )
+                        val updated = followServerSettings(local, push) ?: local
+                        val clearedCredentials = local.password.isNotEmpty() && updated.password.isEmpty()
+                        current.copy(
                             discovering = false,
-                            serverUrl = push.serverUrl?.takeIf(String::isNotBlank) ?: it.serverUrl,
-                            topic = push.topic?.takeIf(String::isNotBlank) ?: it.topic,
-                            username = push.username?.takeIf(String::isNotBlank) ?: it.username,
-                            password = push.password?.takeIf(String::isNotBlank) ?: it.password,
+                            serverUrl = updated.serverUrl,
+                            topic = updated.topic,
+                            username = updated.username,
+                            password = updated.password,
                             userTopic = push.userTopic?.trim().orEmpty(),
                             message = when {
-                                push.serverUrl.isNullOrBlank() || push.topic.isNullOrBlank() ->
+                                !configured ->
                                     "The server has no ntfy push configured yet. Set it up in the server's Settings first."
+                                clearedCredentials ->
+                                    "Filled in from the server. Previous credentials were cleared; enter credentials for this subscription if needed."
                                 !push.enabled -> "Filled in from the server. Note: push is disabled server-side."
                                 else -> "Filled in from the server."
                             },

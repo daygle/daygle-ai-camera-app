@@ -23,6 +23,7 @@ import com.daygle.aicamera.MainActivity
 import com.daygle.aicamera.R
 import com.daygle.aicamera.data.NotificationConfig
 import com.daygle.aicamera.data.NotificationSettingsStore
+import com.daygle.aicamera.data.ntfyServerUrl
 import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.SettingsStore
 import com.daygle.aicamera.data.asHeaderValue
@@ -42,7 +43,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.Credentials
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -500,15 +500,13 @@ class NtfyService : Service() {
  * address typed without a scheme defaults to https.
  */
 internal fun streamUrl(config: NotificationConfig): HttpUrl? {
-    val server = config.serverUrl.trim()
     val topic = config.topic.trim()
-    if (server.isEmpty() || topic.isEmpty()) return null
-    val withScheme = if ("://" in server) server else "https://$server"
+    if (topic.isEmpty()) return null
     val topics = listOf(topic, config.userTopic.trim())
         .filter { it.isNotEmpty() }
         .distinct()
         .joinToString(",") { it.encodeTopic() }
-    return withScheme.toHttpUrlOrNull()
+    return ntfyServerUrl(config.serverUrl)
         ?.newBuilder()
         ?.addEncodedPathSegment(topics)
         ?.addPathSegment("json")

@@ -99,7 +99,7 @@ fun NotificationsScreen(
                     title = "Enable Alerts",
                     subtitle = if (state.enabled) "Currently Active" else "Currently Disabled",
                     checked = state.enabled,
-                    enabled = state.canEnable || state.enabled,
+                    enabled = (state.canEnable || state.enabled) && !state.discovering,
                     onCheckedChange = { checked ->
                         if (checked) enable() else viewModel.commit(enabled = false) { }
                     }
@@ -174,6 +174,11 @@ fun NotificationsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Text(
+                        "Credentials are specific to the ntfy server. If its address changes, enter the new credentials if needed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     OutlinedTextField(
                         value = state.username,
                         onValueChange = viewModel::onUsername,
@@ -243,7 +248,7 @@ fun NotificationsScreen(
 
                     Button(
                         onClick = { viewModel.save { } },
-                        enabled = state.canEnable,
+                        enabled = state.canEnable && !state.discovering,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp)
                     ) {
