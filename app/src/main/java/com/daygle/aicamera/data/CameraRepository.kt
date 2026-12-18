@@ -364,6 +364,18 @@ class CameraRepository(
 
     suspend fun systemSettings(): Result<SystemSettings> = suspendRunCatching { session.api.systemSettings() }
 
+    /** Admin-only runtime configuration currently in effect on the server. */
+    suspend fun editableServerSettings(): Result<JsonObject> = suspendRunCatching { session.api.editableServerSettings() }
+
+    /** Save one independently validated settings group without touching the others. */
+    suspend fun updateServerSettings(group: ServerSettingsGroup, values: JsonObject): Result<Unit> = withCsrf { csrf, origin ->
+        when (group) {
+            ServerSettingsGroup.RECORDING -> session.api.saveRecordingSettings(csrf, origin, values)
+            ServerSettingsGroup.LIVE -> session.api.saveLiveSettings(csrf, origin, values)
+            ServerSettingsGroup.GPU -> session.api.saveGpuSettings(csrf, origin, values)
+        }
+    }
+
     /** Per-label overlay box colours (`label -> #rrggbb`) set on the server's Objects page. */
     suspend fun overlayBoxColors(): Result<Map<String, String>> =
         suspendRunCatching { session.api.overlayBoxColors().boxColors }
@@ -409,3 +421,6 @@ class CameraRepository(
 /** Body of the false-positive mark endpoints. */
 internal fun falsePositiveBody(falsePositive: Boolean): JsonObject =
     JsonObject(mapOf("false_positive" to JsonPrimitive(falsePositive)))
+
+/** Settings groups supported by the mobile editor and their matching server routes. */
+enum class ServerSettingsGroup { RECORDING, LIVE, GPU }
