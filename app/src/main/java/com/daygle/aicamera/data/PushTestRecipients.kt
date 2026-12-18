@@ -21,9 +21,7 @@ internal fun defaultPushRecipients(users: List<AppUser>, meId: Int): Set<String>
         .toSet()
 
 /** The server's `{"detail": ...}` message from a failed request, if there is one. */
-internal fun serverErrorDetail(error: Throwable): String? {
+internal fun serverErrorDetail(error: Throwable): String? = runCatching {
     val body = (error as? HttpException)?.response()?.errorBody()?.string() ?: return null
-    return runCatching {
-        Json.parseToJsonElement(body).jsonObject["detail"]?.jsonPrimitive?.contentOrNull
-    }.getOrNull()
-}
+    Json.parseToJsonElement(body).jsonObject["detail"]?.jsonPrimitive?.contentOrNull
+}.getOrNull()

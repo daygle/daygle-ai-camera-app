@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import java.util.Locale
 
 /*
  * Alert recipients, edited on the app's Alerts screen with the same picker as
@@ -64,7 +65,7 @@ internal fun recipientList(element: JsonElement?): List<String> {
     }
     return raw.map { it.trim() }.filter { it.isNotEmpty() }.map { entry ->
         userRecipientId(entry)?.let { "user:$it" } ?: entry
-    }.distinctBy { it.lowercase() }
+    }.distinctBy { it.lowercase(Locale.ROOT) }
 }
 
 private fun AppUser.contact(channel: RecipientChannel): String = when (channel) {
@@ -79,8 +80,8 @@ private fun AppUser.contact(channel: RecipientChannel): String = when (channel) 
  */
 internal fun toRecipientRefs(entries: List<String>, users: List<AppUser>): List<String> {
     val byEmail = users.filter { it.active && it.contact(RecipientChannel.EMAIL).isNotEmpty() }
-        .associateBy({ it.contact(RecipientChannel.EMAIL).lowercase() }, { "user:${it.id}" })
-    return entries.map { byEmail[it.lowercase()] ?: it }.distinctBy { it.lowercase() }
+        .associateBy({ it.contact(RecipientChannel.EMAIL).lowercase(Locale.ROOT) }, { "user:${it.id}" })
+    return entries.map { byEmail[it.lowercase(Locale.ROOT)] ?: it }.distinctBy { it.lowercase(Locale.ROOT) }
 }
 
 /**
@@ -95,11 +96,11 @@ internal fun recipientOptions(
     val noun = if (channel == RecipientChannel.EMAIL) "email" else "push"
     val options = users.filter { it.active && it.contact(channel).isNotEmpty() }
         .map { RecipientOption("user:${it.id}", it.displayName, it.contact(channel), orphan = false) }
-        .sortedBy { it.name.lowercase() }
+        .sortedBy { it.name.lowercase(Locale.ROOT) }
         .toMutableList()
-    val listed = options.map { it.value.lowercase() }.toMutableSet()
+    val listed = options.map { it.value.lowercase(Locale.ROOT) }.toMutableSet()
     for (entry in selected) {
-        if (!listed.add(entry.lowercase())) continue
+        if (!listed.add(entry.lowercase(Locale.ROOT))) continue
         val id = userRecipientId(entry)
         val user = id?.let { users.firstOrNull { u -> u.id == it } }
         val (name, detail) = when {
@@ -139,6 +140,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
     cameraOffline?.let { targets += cameraOfflineTarget(it) }
     val cameraNames = mutableMapOf<String, String>()
     val zoneNames = mutableMapOf<String, String>()
+    val zoneNamesByCamera = mutableMapOf<Pair<String, String>, String>()
     fun add(source: AlertSource, path: List<Any>, holder: JsonObject, title: String, scope: String, emailOn: Boolean, pushOn: Boolean) {
         targets += AlertTarget(
             key = source.name + path.joinToString("/", prefix = ":"),
@@ -151,12 +153,16 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
     cameras.forEachIndexed { ci, cameraElement ->
         val camera = cameraElement.obj() ?: return@forEachIndexed
         val cameraName = camera.str("name") ?: camera.str("id") ?: "Camera ${ci + 1}"
-        camera.str("id")?.let { cameraNames[it] = cameraName }
+        val cameraId = camera.str("id")
+        cameraId?.let { cameraNames[it] = cameraName }
         val detection = camera["detection"].obj() ?: return@forEachIndexed
         detection["zones"].arr()?.forEachIndexed zones@{ zi, zoneElement ->
             val zone = zoneElement.obj() ?: return@zones
             val zoneName = zone.str("name") ?: "Zone ${zi + 1}"
-            zone.str("id")?.let { zoneNames[it] = zoneName }
+            zone.str("id")?.let { zoneId ->
+                zoneNames[zoneId] = zoneName
+                cameraId?.let { zoneNamesByCamera[it to zoneId] = zoneName }
+            }
             val scope = "$cameraName · $zoneName"
             zone["object_rules"].arr()?.forEachIndexed rules@{ ri, ruleElement ->
                 val rule = ruleElement.obj() ?: return@rules
@@ -193,7 +199,10 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
     faceRules.forEachIndexed { fi, ruleElement ->
         val rule = ruleElement.obj() ?: return@forEachIndexed
         val camera = rule.str("camera_id")?.let { cameraNames[it] ?: it } ?: "All cameras"
-        val zone = rule.str("zone_id")?.let { zoneNames[it] ?: it }
+        val zoneId = rule.str("zone_id")
+        val zone = zoneId?.let { zid ->
+            rule.str("camera_id")?.let { zoneNamesByCamera[it to zid] } ?: zoneNames[zid] ?: zid
+        }
         add(
             AlertSource.FACE_RULES, listOf(fi),
             rule, "Person · " + (rule.str("name") ?: "Unknown"), listOfNotNull(camera, zone).joinToString(" · "),

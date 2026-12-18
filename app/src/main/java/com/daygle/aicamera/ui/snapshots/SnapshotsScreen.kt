@@ -136,7 +136,7 @@ fun SnapshotsScreen(
     FalsePositiveMessages(viewModel.falsePositives)
 
     openEventId?.let { eventId ->
-        val url = viewModel.snapshotUrl(eventId)
+        val url = remember(eventId) { viewModel.snapshotUrl(eventId) }
         SnapshotDialog(
             url = url,
             event = (state as? SnapshotsUiState.Ready)?.data?.snapshots?.firstOrNull { it.id == eventId },

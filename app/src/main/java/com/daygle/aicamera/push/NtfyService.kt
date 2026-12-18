@@ -281,6 +281,12 @@ class NtfyService : Service() {
             // stopping service - can launch a fresh stream loop instead of
             // being silently ignored while the old instance lingers.
             running.set(false)
+            // A re-sync (or keep-alive start) can land after the loop decided
+            // to stop but before running was cleared; launch a fresh loop so
+            // that request is not lost.
+            if (resyncRequested.get() && scope.isActive && running.compareAndSet(false, true)) {
+                scope.launch { runLoop() }
+            }
         }
     }
 

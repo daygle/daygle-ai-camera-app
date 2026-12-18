@@ -76,6 +76,7 @@ fun clipTimelineModel(recording: Recording, duration: Double): ClipTimelineModel
     val localized = recording.track.orEmpty()
         .filter { it.detections.isNotEmpty() }
         .mapNotNull { sample -> sample.t?.takeIf { it.isFinite() && it >= 0 } }
+        .sorted()
     if (localized.isEmpty()) return null
     val first = localized.first().coerceIn(0.0, duration)
     val last = localized.last().coerceIn(first, duration)
@@ -103,10 +104,11 @@ fun clipTimelineModel(recording: Recording, duration: Double): ClipTimelineModel
 /** Same short form as the web legend: `8.4s`, `41s`, `1:05`. */
 fun formatClipSeconds(seconds: Double): String {
     val s = seconds.coerceAtLeast(0.0)
-    if (s < 60) return if (s < 10) String.format(Locale.US, "%.1fs", s) else "${Math.round(s)}s"
-    val minutes = (s / 60).toInt()
-    val secs = Math.round(s % 60)
-    return String.format(Locale.US, "%d:%02d", minutes, secs)
+    // Below 9.95 s one decimal still rounds under 10 ("9.9s"); above it, use whole seconds.
+    if (s < 9.95) return String.format(Locale.US, "%.1fs", s)
+    val total = Math.round(s)
+    if (total < 60) return "${total}s"
+    return String.format(Locale.US, "%d:%02d", total / 60, total % 60)
 }
 
 private class ClipTimelineColors(

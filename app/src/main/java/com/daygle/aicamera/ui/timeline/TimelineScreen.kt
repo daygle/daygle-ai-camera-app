@@ -4,8 +4,10 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -62,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -272,10 +276,15 @@ fun TimelineScreen(
                     val density = LocalDensity.current
                     val firstMinute = listOf(data.objectSegments, data.soundSegments, data.motionSegments)
                         .flatten().minOfOrNull { it.startMinute }
-                    LaunchedEffect(data.date, firstMinute != null) {
-                        if (firstMinute != null) {
+                    // Scroll once per day, after that day's rows have arrived:
+                    // while refreshing, the previous day's rows are still shown,
+                    // and a filter toggle or refresh must not move the user.
+                    var scrolledForDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+                    LaunchedEffect(data.date, data.refreshing, firstMinute) {
+                        if (!data.refreshing && firstMinute != null && scrolledForDate != data.date) {
                             val minute = (firstMinute - LEAD_IN_MINUTES).coerceAtLeast(0f)
                             laneScroll.scrollTo(with(density) { (minute * minuteWidth).dp.roundToPx() })
+                            scrolledForDate = data.date
                         }
                     }
 
@@ -352,6 +361,8 @@ private fun TimelineLane(
     // of restarting from the width the lane was first composed with.
     val currentMinuteWidth by rememberUpdatedState(minuteWidth)
     val currentOnMinuteWidthChange by rememberUpdatedState(onMinuteWidthChange)
+    val currentOnSegmentClick by rememberUpdatedState(onSegmentClick)
+    val use24Hour = LocalUse24Hour.current
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
@@ -370,8 +381,33 @@ private fun TimelineLane(
                 .horizontalScroll(scrollState)
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, _, zoom, _ ->
-                        currentOnMinuteWidthChange(currentMinuteWidth * zoom)
+                    awaitEachGesture {
+                        // Wait for a second finger before claiming the gesture,
+                        // so single-finger drags stay with horizontalScroll.
+                        awaitFirstDown(requireUnconsumed = false)
+                        var zooming = false
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.count { it.pressed }
+                            if (pressed >= 2) {
+                                val zoom = event.calculateZoom()
+                                if (zoom != 1f) {
+                                    currentOnMinuteWidthChange(currentMinuteWidth * zoom)
+                                }
+                                // Consume only multi-touch moves so the scroll
+                                // container does not pan while pinching.
+                                event.changes.forEach { change ->
+                                    if (change.pressed && change.positionChanged()) change.consume()
+                                }
+                                zooming = true
+                            } else if (zooming) {
+                                // One finger lifted: keep the remaining finger
+                                // from turning the pinch into a scroll jump.
+                                event.changes.forEach { change ->
+                                    if (change.pressed) change.consume()
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
                     }
                 }
         ) {
@@ -390,14 +426,14 @@ private fun TimelineLane(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width((TOTAL_MINUTES * minuteWidth).dp)
-                    .pointerInput(segments, minuteWidth) {
+                    .pointerInput(segments) {
                         detectTapGestures { offset ->
                             // minuteWidth is in dp; pointer offsets are pixels.
-                            val minute = offset.x / minuteWidth.dp.toPx()
+                            val minute = offset.x / currentMinuteWidth.dp.toPx()
                             val segment = segments.find { 
                                 minute >= it.startMinute && minute <= (it.startMinute + it.durationMinutes)
                             }
-                            segment?.let { onSegmentClick(it.recordingId) }
+                            segment?.let { currentOnSegmentClick(it.recordingId) }
                         }
                     }
             ) {
@@ -418,7 +454,7 @@ private fun TimelineLane(
                         // starting on the line reads as that hour.
                         drawIntoCanvas { canvas ->
                             canvas.nativeCanvas.drawText(
-                                String.format(locale, "%02d:00", hour),
+                                LocalTime.of(hour, 0).format(timeFormatter(use24Hour, locale)),
                                 x + 4.dp.toPx(),
                                 size.height - 8.dp.toPx(),
                                 textPaint

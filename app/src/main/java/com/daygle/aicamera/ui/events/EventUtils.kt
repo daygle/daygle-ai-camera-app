@@ -19,7 +19,7 @@ internal fun isSoundEvent(event: Event): Boolean =
 
 /** Behavioural-intelligence events (tripwires, loitering, unusual time-of-day). */
 internal fun Event.isBehaviourEvent(): Boolean =
-    source?.lowercase() == "behaviour"
+    source.equals("behaviour", ignoreCase = true)
 
 /**
  * Camera id that produced this event. Behaviour events carry `source=behaviour`;
@@ -36,7 +36,7 @@ internal fun Event.filterCameraId(): String? =
  */
 internal fun Event.cameraDisplayName(cameraNames: Map<String, String>): String? {
     val id = metadataString("camera_id")?.takeIf { it.isNotBlank() }
-        ?: source?.takeIf { it.isNotBlank() && it.lowercase() !in NON_CAMERA_SOURCES }
+        ?: source?.takeIf { src -> src.isNotBlank() && NON_CAMERA_SOURCES.none { it.equals(src, ignoreCase = true) } }
     return id?.let { cameraNames[it] }?.takeIf { it.isNotBlank() }
         ?: metadataString("camera_name")?.takeIf { it.isNotBlank() }
         ?: id?.let(::formatEventLabel)

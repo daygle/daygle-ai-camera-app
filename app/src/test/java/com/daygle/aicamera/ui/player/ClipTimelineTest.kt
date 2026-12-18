@@ -58,5 +58,9 @@ class ClipTimelineTest {
         assertEquals("8.4s", formatClipSeconds(8.4))
         assertEquals("41s", formatClipSeconds(41.0))
         assertEquals("1:05", formatClipSeconds(65.0))
+        assertEquals("1:00", formatClipSeconds(59.6))
+        assertEquals("2:00", formatClipSeconds(119.6))
+        assertEquals("10s", formatClipSeconds(9.97))
+        assertEquals("9.9s", formatClipSeconds(9.94))
     }
 }

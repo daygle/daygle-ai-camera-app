@@ -30,7 +30,6 @@ data class TimelineSegment(
     val recordingId: Int,
     val startMinute: Float,
     val durationMinutes: Float,
-    val title: String,
 )
 
 data class TimelineReady(
@@ -106,6 +105,9 @@ class TimelineViewModel @Inject constructor(
     }
 
     fun load() {
+        // Do not rebuild old rows with the new day/time range while loading.
+        lastTimeline = null
+        lastRecordings = null
         _state.update { current ->
             if (current is TimelineUiState.Ready) {
                 TimelineUiState.Ready(
@@ -213,7 +215,6 @@ class TimelineViewModel @Inject constructor(
                 recordingId = recording.id,
                 startMinute = time.toSecondOfDay() / 60f,
                 durationMinutes = (recording.durationSeconds / 60.0).coerceAtLeast(1.0).toFloat(),
-                title = recording.triggerLabel ?: recording.triggerType ?: "Event",
             )
 
             when {
@@ -250,7 +251,6 @@ class TimelineViewModel @Inject constructor(
             recordingId = id,
             startMinute = (timelineStartSeconds / 60.0).toFloat(),
             durationMinutes = (timelineDurationSeconds / 60.0).coerceAtLeast(1.0).toFloat(),
-            title = triggerLabel ?: triggerType ?: "Event",
         )
     }
 
