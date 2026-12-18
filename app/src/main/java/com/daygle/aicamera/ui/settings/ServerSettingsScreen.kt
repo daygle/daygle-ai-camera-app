@@ -2,6 +2,7 @@ package com.daygle.aicamera.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -85,7 +86,7 @@ fun ServerSettingsScreen(
                 TextButton(onClick = { viewModel.clearError(); viewModel.reload() }) { Text("Retry / Reload") }
             }
             state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-            if (!state.loading && state.recording.isNotEmpty() && state.error == null) {
+            if (!state.loading && state.recording.isNotEmpty()) {
                 SettingsSection(title = "Recording & Retention", icon = Icons.Filled.Videocam) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         NumberField("Pre-event buffer (seconds)", state.recording, "pre_event_seconds", 0..300) {
