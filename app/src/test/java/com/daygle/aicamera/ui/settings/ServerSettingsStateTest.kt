@@ -1,7 +1,7 @@
 package com.daygle.aicamera.ui.settings
 
-import com.daygle.aicamera.data.ServerSettingsGroup.GPU
-import com.daygle.aicamera.data.ServerSettingsGroup.RECORDING
+import com.daygle.aicamera.data.ServerSettingsGroup.*
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -26,17 +26,18 @@ class ServerSettingsStateTest {
     private val server = JsonObject(mapOf("recording" to recording, "system" to gpu))
 
     @Test
-    fun savingRecordingPreservesGpuDraftAndRecordingEditsMadeInFlight() {
+    fun savingRecordingPreservesOtherDraftsAndRecordingEditsMadeInFlight() {
         val submitted = ServerSettingsUiState().reloaded(server).copy(drafts = mapOf(
-            "pre_event_seconds" to JsonPrimitive("006"),
-            "post_event_seconds" to JsonPrimitive("12"),
-            "gpu_temp_warn_c" to JsonPrimitive("75"),
+            draftKey(RECORDING, "pre_event_seconds") to JsonPrimitive("006"),
+            draftKey(RECORDING, "post_event_seconds") to JsonPrimitive("12"),
+            draftKey(GPU, "gpu_temp_warn_c") to JsonPrimitive("75"),
+            draftKey(FACE_RECOGNITION, "retention_days") to JsonPrimitive("2"),
         ))
         val payload = submitted.payload(RECORDING)
         assertEquals(JsonPrimitive(6), payload["pre_event_seconds"])
-        assertFalse("gpu_temp_warn_c" in payload)
+        assertEquals(setOf("pre_event_seconds", "post_event_seconds"), payload.keys)
         val inFlight = submitted.copy(saving = RECORDING, drafts = submitted.drafts +
-            ("post_event_seconds" to JsonPrimitive("")))
+            (draftKey(RECORDING, "post_event_seconds") to JsonPrimitive("")))
         val refreshedRecording = JsonObject(recording + mapOf(
             "pre_event_seconds" to JsonPrimitive(7),
             "post_event_seconds" to JsonPrimitive(12),
@@ -47,33 +48,90 @@ class ServerSettingsStateTest {
         assertEquals(JsonPrimitive(7), saved.values(RECORDING)["pre_event_seconds"])
         assertEquals(JsonPrimitive(""), saved.values(RECORDING)["post_event_seconds"])
         assertEquals(JsonPrimitive("75"), saved.values(GPU)["gpu_temp_warn_c"])
-        assertNotNull(validateServerSettings(RECORDING, saved.payload(RECORDING)))
-        assertNull(validateServerSettings(GPU, saved.payload(GPU)))
+        assertEquals(JsonPrimitive("2"), saved.values(FACE_RECOGNITION)["retention_days"])
+        assertNotNull(validateServerSettings(RECORDING, saved.values(RECORDING)))
+        assertNull(validateServerSettings(GPU, saved.values(GPU)))
         assertNull(saved.saving)
     }
 
     @Test
     fun reloadClearsInvalidDraftAndValidationError() {
         val invalid = ServerSettingsUiState().reloaded(server).copy(
-            drafts = mapOf("gpu_temp_warn_c" to JsonPrimitive("")),
+            drafts = mapOf(draftKey(GPU, "gpu_temp_warn_c") to JsonPrimitive("")),
             error = "Missing or invalid GPU warning temperature.",
         )
-        assertNotNull(validateServerSettings(GPU, invalid.payload(GPU)))
-
+        assertNotNull(validateServerSettings(GPU, invalid.values(GPU)))
         val reloaded = invalid.reloaded(server)
         assertTrue(reloaded.drafts.isEmpty())
         assertEquals(JsonPrimitive(70), reloaded.values(GPU)["gpu_temp_warn_c"])
         assertNull(reloaded.error)
-        assertNull(validateServerSettings(GPU, reloaded.payload(GPU)))
+        assertNull(validateServerSettings(GPU, reloaded.values(GPU)))
     }
 
     @Test
     fun successfulWriteKeepsSubmittedValueIfRefreshFails() {
         val submitted = ServerSettingsUiState().reloaded(server).copy(
-            drafts = mapOf("gpu_temp_warn_c" to JsonPrimitive("75")),
+            drafts = mapOf(draftKey(GPU, "gpu_temp_warn_c") to JsonPrimitive("75")),
         )
         val saved = submitted.saved(GPU, submitted, submitted.payload(GPU), null)
         assertEquals(JsonPrimitive(75), saved.values(GPU)["gpu_temp_warn_c"])
         assertTrue(saved.drafts.isEmpty())
+    }
+
+    @Test
+    fun decimalAndProxyListUseTypedJson() {
+        val state = ServerSettingsUiState().copy(drafts = mapOf(
+            draftKey(AUTH, "session_timeout_hours") to JsonPrimitive("0.25"),
+            draftKey(AUTH, "trusted_proxies") to JsonPrimitive("127.0.0.1, ::1"),
+            draftKey(LIVE, "detection_interval_seconds") to JsonPrimitive("0.1"),
+        ))
+        assertEquals(JsonPrimitive(0.25), state.payload(AUTH)["session_timeout_hours"])
+        assertEquals(JsonArray(listOf(JsonPrimitive("127.0.0.1"), JsonPrimitive("::1"))),
+            state.payload(AUTH)["trusted_proxies"])
+        assertEquals(JsonPrimitive(0.1), state.payload(LIVE)["detection_interval_seconds"])
+        assertNotNull(validateServerSettings(LIVE, JsonObject(mapOf("detection_interval_seconds" to JsonPrimitive("NaN")))))
+    }
+
+    @Test
+    fun secretsAreNeverLoadedOrRetainedAndBlankDoesNotClearExistingCredentials() {
+        val sanitized = sanitizeSettings(EMAIL, JsonObject(mapOf(
+            "password" to JsonPrimitive("example-secret"), "host" to JsonPrimitive("smtp.example.org"),
+        )))
+        assertFalse("password" in sanitized)
+        val submitted = ServerSettingsUiState(server = JsonObject(mapOf(EMAIL.section to sanitized)),
+            drafts = mapOf(draftKey(EMAIL, "password") to JsonPrimitive("")))
+        assertTrue(submitted.payload(EMAIL).isEmpty())
+        val changed = submitted.copy(drafts = mapOf(draftKey(EMAIL, "password") to JsonPrimitive("replacement")))
+        assertEquals(JsonPrimitive("replacement"), changed.payload(EMAIL)["password"])
+        assertFalse("password" in changed.saved(EMAIL, changed, changed.payload(EMAIL), null).values(EMAIL))
+    }
+
+    @Test
+    fun recognitionSendsCompleteConfigWhileOtherGroupsSendOnlyDrafts() {
+        val baseline = JsonObject(mapOf(
+            "enabled" to JsonPrimitive(true), "model_path" to JsonPrimitive("models/face.onnx"),
+            "model_id" to JsonPrimitive("arcface"), "match_threshold" to JsonPrimitive(0.5),
+            "retention_days" to JsonPrimitive(1), "min_face_pixels" to JsonPrimitive(32),
+            "auto_enrich_enabled" to JsonPrimitive(false),
+        ))
+        val state = ServerSettingsUiState(server = JsonObject(mapOf(FACE_RECOGNITION.section to baseline)),
+            drafts = mapOf(draftKey(FACE_RECOGNITION, "match_threshold") to JsonPrimitive("0.7"),
+                draftKey(PUSH, "enabled") to JsonPrimitive(false)))
+        assertEquals(baseline.keys, state.payload(FACE_RECOGNITION).keys)
+        assertEquals(JsonPrimitive(0.7), state.payload(FACE_RECOGNITION)["match_threshold"])
+        assertEquals(JsonPrimitive(false), state.payload(PUSH)["enabled"])
+        assertEquals(JsonPrimitive(true), state.payload(FACE_RECOGNITION)["enabled"])
+    }
+
+    @Test
+    fun checksCombinedConstraints() {
+        assertNotNull(validateServerSettings(AUTH, JsonObject(mapOf(
+            "rate_limit_base_delay" to JsonPrimitive(20),
+            "rate_limit_max_delay" to JsonPrimitive(10),
+        ))))
+        assertNotNull(validateServerSettings(LIVE, JsonObject(mapOf(
+            "detection_confirm_frames" to JsonPrimitive(5),
+            "detection_confirm_window" to JsonPrimitive(3),
+        ))))
     }
 }

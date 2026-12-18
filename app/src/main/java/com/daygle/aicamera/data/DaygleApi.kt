@@ -261,6 +261,18 @@ interface DaygleApi {
     @GET("api/settings/system")
     suspend fun editableServerSettings(): JsonObject
 
+    /** Settings sections outside the combined system response. Paths are selected by ServerSettingsGroup. */
+    @GET("api/settings/{section}")
+    suspend fun extendedServerSettings(@Path("section") section: String): JsonObject
+
+    @PUT("api/settings/{section}")
+    suspend fun saveExtendedServerSettings(
+        @Path("section", encoded = true) section: String,
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
     /** Admin-only settings writes; authenticated session CSRF and Origin are required. */
     @PUT("api/settings/system/recording")
     suspend fun saveRecordingSettings(
@@ -295,3 +307,4 @@ interface DaygleApi {
     @GET("api/stats")
     suspend fun stats(@Query("since") since: String? = null): ActivityStats
 }
+
