@@ -108,7 +108,7 @@ fun InsightChips(
         }
         motionFraction?.let { fraction ->
             InsightChip(
-                text = "Motion · ${formatMotionFraction(fraction)}",
+                text = "Motion (${formatMotionFraction(fraction)})",
                 icon = Icons.AutoMirrored.Filled.DirectionsRun,
                 color = MaterialTheme.colorScheme.secondary,
                 description = "${formatMotionFraction(fraction)} of the zone's pixels changed",
