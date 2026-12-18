@@ -40,6 +40,7 @@ fun SettingsScreen(
     onOpenAiInsights: () -> Unit,
     onOpenServerDetails: () -> Unit,
     onOpenServerStats: () -> Unit,
+    onOpenServerSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -126,6 +127,13 @@ fun SettingsScreen(
                     title = "AI Insights",
                     subtitle = "Tuning and ignore-area suggestions from the AI",
                     onClick = onOpenAiInsights
+                )
+                SettingsDivider()
+                SettingsCategoryRow(
+                    icon = Icons.Filled.SettingsApplications,
+                    title = "Server Settings",
+                    subtitle = "Recording, detection and GPU options",
+                    onClick = onOpenServerSettings
                 )
                 SettingsDivider()
                 SettingsCategoryRow(
