@@ -14,7 +14,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 
@@ -28,7 +27,7 @@ data class ServerSettingsUiState(
     val live: JsonObject = JsonObject(emptyMap()),
     val system: JsonObject = JsonObject(emptyMap()),
 ) {
-    val ready: Boolean get() = !loading && error == null
+    val ready: Boolean get() = !loading
 }
 
 @HiltViewModel
@@ -83,7 +82,7 @@ class ServerSettingsViewModel @Inject constructor(
 
     fun save(group: ServerSettingsGroup) {
         val snapshot = _state.value
-        if (snapshot.loading || snapshot.saving != null || snapshot.error != null) return
+        if (snapshot.loading || snapshot.saving != null) return
         val body = when (group) {
             ServerSettingsGroup.RECORDING -> snapshot.recording
             ServerSettingsGroup.LIVE -> snapshot.live
