@@ -34,6 +34,7 @@ private object Routes {
     const val AI_INSIGHTS = "ai_insights"
     const val SERVER_DETAILS = "server_details"
     const val SERVER_STATS = "server_stats"
+    const val SERVER_SETTINGS = "server_settings"
     const val ABOUT = "about"
     const val PLAYER = "player/{recordingId}"
     const val SNAPSHOT = "snapshot/{eventId}"
@@ -103,6 +104,7 @@ fun DaygleNavHost(
                             onOpenAiInsights = { navController.navigate(Routes.AI_INSIGHTS) },
                             onOpenServerDetails = { navController.navigate(Routes.SERVER_DETAILS) },
                             onOpenServerStats = { navController.navigate(Routes.SERVER_STATS) },
+                            onOpenServerSettings = { navController.navigate(Routes.SERVER_SETTINGS) },
                             onOpenAbout = { navController.navigate(Routes.ABOUT) },
                             onSignOut = signOut,
                         )
@@ -127,6 +129,9 @@ fun DaygleNavHost(
                             onBack = { navController.popBackStack() },
                             onSignOut = signOut,
                         )
+                    }
+                    composable(Routes.SERVER_SETTINGS) {
+                        com.daygle.aicamera.ui.settings.ServerSettingsScreen(onBack = { navController.popBackStack() })
                     }
                     composable(Routes.SERVER_STATS) {
                         ServerStatsScreen(onBack = { navController.popBackStack() })

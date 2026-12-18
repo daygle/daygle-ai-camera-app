@@ -44,6 +44,7 @@ fun HomeScreen(
     onOpenAiInsights: () -> Unit,
     onOpenServerDetails: () -> Unit,
     onOpenServerStats: () -> Unit,
+    onOpenServerSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     onSignOut: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -119,6 +120,7 @@ fun HomeScreen(
                 onOpenAiInsights = onOpenAiInsights,
                 onOpenServerDetails = onOpenServerDetails,
                 onOpenServerStats = onOpenServerStats,
+                onOpenServerSettings = onOpenServerSettings,
                 onOpenAbout = onOpenAbout,
                 modifier = contentModifier,
             )
