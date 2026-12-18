@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlin.math.max
 import kotlin.math.min
+import java.util.Locale
 
 /**
  * Detection-track playback for the object overlay: a port of the web player's
@@ -41,7 +42,7 @@ data class TrackDetection(
     @SerialName("track_id") val trackId: Int? = null,
     @SerialName("zone_name") val zoneName: String? = null,
 ) {
-    val normalizedLabel: String get() = label.trim().lowercase()
+    val normalizedLabel: String get() = label.trim().lowercase(Locale.ROOT)
     val isMotion: Boolean get() = motionEvent || normalizedLabel == "motion"
     val validTrackId: Int? get() = trackId?.takeIf { it > 0 }
 }
@@ -148,7 +149,12 @@ internal fun matchDetection(candidates: List<TrackDetection>, target: TrackDetec
             continue
         }
         val overlap = iou(box, targetBox)
-        if (overlap > bestIou || (hasIdMatch && !bestHasIdMatch)) {
+        val take = when {
+            hasIdMatch && !bestHasIdMatch -> true
+            hasIdMatch == bestHasIdMatch -> overlap > bestIou
+            else -> false
+        }
+        if (take) {
             bestIou = overlap
             best = candidate
             bestHasIdMatch = hasIdMatch
@@ -320,7 +326,7 @@ fun configuredOverlayLabels(settings: SystemSettings): Set<String> = buildSet {
         for (zone in camera.detection?.zones.orEmpty()) {
             for (rule in zone.objectRules) {
                 if (!rule.enabled || !(rule.emailEnabled || rule.pushEnabled || rule.recordOnDetect)) continue
-                rule.label?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let(::add)
+                rule.label?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }?.let(::add)
             }
         }
     }
@@ -372,7 +378,7 @@ private val OVERLAY_HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
  */
 fun parseOverlayBoxColors(colors: Map<String, String>): Map<String, Int> = buildMap {
     for ((label, color) in colors) {
-        val key = label.trim().lowercase()
+        val key = label.trim().lowercase(Locale.ROOT)
         val hex = color.trim()
         if (key.isEmpty() || !OVERLAY_HEX_COLOR.matches(hex)) continue
         put(key, (0xFF000000L or hex.substring(1).toLong(16)).toInt())

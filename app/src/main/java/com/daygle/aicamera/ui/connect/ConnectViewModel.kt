@@ -39,6 +39,8 @@ class ConnectViewModel @Inject constructor(private val repository: CameraReposit
             // Pre-filling is a convenience: if the saved details can't be
             // read (storage/Keystore failure) the user simply types them.
             val saved = suspendRunCatching { repository.currentConnection() }.getOrNull() ?: return@launch
+            // The user already started typing: keep their input.
+            if (_state.value != ConnectUiState()) return@launch
             if (saved.baseUrl.isNotBlank() || saved.username.isNotBlank()) {
                 _state.update {
                     it.copy(

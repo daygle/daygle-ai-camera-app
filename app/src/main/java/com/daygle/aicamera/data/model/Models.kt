@@ -360,7 +360,6 @@ data class AppUser(
             .ifEmpty { username }
 }
 
-/** Body of `POST /api/settings/alert-push/test`: `user:<id>` references. */
 /**
  * `GET /api/overlay/box_colors`: the operator's per-label overlay box colours
  * from the server's Objects page (`label -> #rrggbb`, group colours already
@@ -372,6 +371,7 @@ data class OverlayBoxColors(
     @SerialName("box_colors") val boxColors: Map<String, String> = emptyMap(),
 )
 
+/** Body of `POST /api/settings/alert-push/test`: `user:<id>` references. */
 @Serializable
 data class PushTestRequest(val recipients: List<String>)
 

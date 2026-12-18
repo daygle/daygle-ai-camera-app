@@ -132,6 +132,18 @@ class AlertRecipientsTest {
     }
 
     @Test
+    fun faceRuleUsesItsOwnCamerasZoneName() {
+        val twoCameras = json.parseToJsonElement(
+            """[{"id": "front", "name": "Front", "detection": {"zones": [{"id": "z1", "name": "Driveway"}]}},
+                {"id": "back", "name": "Back", "detection": {"zones": [{"id": "z1", "name": "Garden"}]}}]""",
+        ).jsonArray
+        val rule = json.parseToJsonElement(
+            """[{"name": "Guess", "camera_id": "front", "zone_id": "z1"}]""",
+        ).jsonArray
+        assertEquals("Front · Driveway", alertTargets(twoCameras, rule).single().scope)
+    }
+
+    @Test
     fun savingCameraOfflineKeepsTheSwitchAndDelay() {
         val updated = withOfflineRecipients(cameraOffline, listOf("user:1", "old@typed.com"), emptyList())
         assertEquals(JsonArray(listOf(JsonPrimitive("user:1"), JsonPrimitive("old@typed.com"))), updated["recipients"])

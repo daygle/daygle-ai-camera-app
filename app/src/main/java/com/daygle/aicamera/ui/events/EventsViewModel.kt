@@ -195,6 +195,8 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
 
     /** Reload cameras, filter options and the first page (pull-to-refresh). */
     fun load() {
+        queryJob?.cancel()
+        queryJob = null
         viewModelScope.launch {
             repository.cameras().onSuccess {
                 cameras = it

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -59,25 +60,37 @@ class SettingsViewModel @Inject constructor(
         .map { it?.isAdmin == true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), repository.account.value?.isAdmin == true)
 
+    /** Preferences the user changed before the initial load finished. */
+    private val dirtyPrefs = mutableSetOf<String>()
+
     init {
         // The role can change on the server (an admin edits this account), so
         // re-check whenever Settings opens.
         viewModelScope.launch { repository.refreshAccount() }
+        // Follow the saved connection so the server label updates after the
+        // address changes on the Server Details screen.
+        viewModelScope.launch {
+            settingsStore.connection
+                .catch { Log.w(TAG, "Could not read the saved connection", it) }
+                .collect { connection ->
+                    _state.update { it.copy(serverLabel = connection.baseUrl.toServerLabel()) }
+                }
+        }
         viewModelScope.launch {
             // A storage/Keystore failure must not crash Settings: show the
-            // defaults and an empty server label instead.
-            val connection = suspendRunCatching { settingsStore.current() }
-                .onFailure { Log.w(TAG, "Could not read the saved connection", it) }
-                .getOrNull()
+            // defaults and an empty server label instead. Do not overwrite a
+            // preference the user already changed while this load was running.
             suspendRunCatching {
                 val savedNav = HomeTab.parse(prefs.currentNavItems())
+                val themeMode = prefs.currentThemeMode().key
+                val use24Hour = prefs.currentUse24Hour()
+                val refreshIntervalMs = prefs.currentRefreshIntervalMs()
                 _state.update {
                     it.copy(
-                        themeMode = prefs.currentThemeMode().key,
-                        use24Hour = prefs.currentUse24Hour(),
-                        refreshIntervalMs = prefs.currentRefreshIntervalMs(),
-                        serverLabel = connection?.baseUrl?.toServerLabel().orEmpty(),
-                        navItems = savedNav,
+                        themeMode = if (PREFS_THEME in dirtyPrefs) it.themeMode else themeMode,
+                        use24Hour = if (PREFS_24H in dirtyPrefs) it.use24Hour else use24Hour,
+                        refreshIntervalMs = if (PREFS_REFRESH in dirtyPrefs) it.refreshIntervalMs else refreshIntervalMs,
+                        navItems = if (PREFS_NAV in dirtyPrefs) it.navItems else savedNav,
                     )
                 }
             }.onFailure { Log.w(TAG, "Could not read the saved preferences", it) }
@@ -85,16 +98,19 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTheme(mode: String) {
+        dirtyPrefs += PREFS_THEME
         _state.update { it.copy(themeMode = mode) }
         savePreference { prefs.setThemeMode(ThemeMode.fromKey(mode)) }
     }
 
     fun setUse24Hour(value: Boolean) {
+        dirtyPrefs += PREFS_24H
         _state.update { it.copy(use24Hour = value) }
         savePreference { prefs.setUse24Hour(value) }
     }
 
     fun setRefreshInterval(ms: Long) {
+        dirtyPrefs += PREFS_REFRESH
         _state.update { it.copy(refreshIntervalMs = ms) }
         savePreference { prefs.setRefreshIntervalMs(ms) }
     }
@@ -117,6 +133,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     private fun updateNavItems(items: List<HomeTab>) {
+        dirtyPrefs += PREFS_NAV
         _state.update { it.copy(navItems = items) }
         savePreference { prefs.setNavItems(items.joinToString(",") { it.name }) }
     }
@@ -135,6 +152,10 @@ class SettingsViewModel @Inject constructor(
 
     private companion object {
         const val TAG = "SettingsViewModel"
+        const val PREFS_THEME = "theme"
+        const val PREFS_24H = "use24h"
+        const val PREFS_REFRESH = "refresh"
+        const val PREFS_NAV = "nav"
     }
 }
 

@@ -50,6 +50,8 @@ class LibraryPager<T>(
     private var reloadJob: Job? = null
     private var moreJob: Job? = null
     private var staleJob: Job? = null
+    /** The last refresh failed while rows stayed visible; Retry reloads instead of paging. */
+    private var reloadFailed = false
 
     /** Rounds each row has been re-checked by [refreshStale] for the current query. */
     private val staleChecks = HashMap<Int, Int>()
@@ -70,6 +72,9 @@ class LibraryPager<T>(
         this.fetch = fetch
         reloadJob?.cancel()
         moreJob?.cancel()
+        staleJob?.cancel()
+        staleJob = null
+        reloadFailed = false
         autoPages = 0
         staleChecks.clear()
         val showRows = keepItems && !snapshot.initialLoading && snapshot.error == null
@@ -80,6 +85,7 @@ class LibraryPager<T>(
         reloadJob = scope.launch {
             fetch(null).fold(
                 onSuccess = { page ->
+                    reloadFailed = false
                     publish(
                         PagerSnapshot(
                             items = page.items.distinctBy(idOf),
@@ -89,22 +95,29 @@ class LibraryPager<T>(
                     )
                 },
                 onFailure = { error ->
-                    publish(
-                        if (showRows) snapshot.copy(refreshing = false, loadMoreError = error.friendlyMessage())
-                        else PagerSnapshot(initialLoading = false, error = error.friendlyMessage())
-                    )
+                    if (showRows) {
+                        reloadFailed = true
+                        publish(snapshot.copy(refreshing = false, loadMoreError = error.friendlyMessage()))
+                    } else {
+                        publish(PagerSnapshot(initialLoading = false, error = error.friendlyMessage()))
+                    }
                 },
             )
         }
     }
 
-    /** Append the next page, if there is one and none is loading. */
+    /** Append the next page, or retry a failed refresh over existing rows. */
     fun loadMore() {
+        if (reloadFailed) {
+            fetch?.let { reload(it) }
+            return
+        }
         startLoadMore()
     }
 
     /** Start the next page; false when there was nothing to start (no cursor, or busy). */
     private fun startLoadMore(): Boolean {
+        if (reloadFailed) return false
         val cursor = snapshot.nextCursor ?: return false
         val fetch = fetch ?: return false
         if (snapshot.loadingMore || reloadJob?.isActive == true) return false

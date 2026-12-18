@@ -233,7 +233,7 @@ private fun StorageCard(storage: StorageStatus) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(volumeLabel(volume.holds), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        volume.percent?.let { Text("${it.toInt()}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = accent) }
+                        volume.percent?.let { Text("${Math.round(it)}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = accent) }
                     }
                     LinearProgressIndicator(
                         progress = { ((volume.percent ?: 0.0) / 100).toFloat().coerceIn(0f, 1f) },

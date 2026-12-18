@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import java.util.Locale
 
 /**
  * What the server's local vision model wrote about an event
@@ -78,7 +79,7 @@ private fun JsonElement?.asString(): String? = (this as? JsonPrimitive)?.content
 fun Event.aiDescription(): AiDescription? {
     val record = metadata["ai_description"].asObject() ?: return null
     val tags = (record["tags"] as? JsonArray).orEmpty()
-        .mapNotNull { it.asString()?.lowercase() }
+        .mapNotNull { it.asString()?.lowercase(Locale.ROOT) }
         .distinct()
     return AiDescription(text = record["text"].asString(), tags = tags).takeUnless { it.isEmpty }
 }
@@ -151,7 +152,7 @@ fun Event.faceIdentities(): FaceIdentities {
         val personId = person["person_id"].asString()
         val key = when {
             personId != null -> "id:$personId"
-            name != null -> "name:${name.lowercase()}"
+            name != null -> "name:${name.lowercase(Locale.ROOT)}"
             else -> return@mapNotNull null
         }
         FacePerson(key = key, name = name ?: "Unknown person")
@@ -184,7 +185,7 @@ fun Recording.aiDescription(): AiDescription? =
  */
 fun Recording.aiTags(): List<String> =
     aiLabels.ifEmpty { linkedEvents().flatMap { it.aiDescription()?.tags.orEmpty() } }
-        .map { it.lowercase() }
+        .map { it.lowercase(Locale.ROOT) }
         .distinct()
 
 /** Faces seen across every event linked to the recording. */

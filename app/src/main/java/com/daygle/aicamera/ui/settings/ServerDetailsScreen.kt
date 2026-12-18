@@ -116,7 +116,7 @@ fun ServerDetailsScreen(
                         value = state.baseUrl,
                         onValueChange = viewModel::onBaseUrl,
                         label = { Text("Server address") },
-                        placeholder = { Text("http://192.168.1.20:8080") },
+                        placeholder = { Text("https://cam.yourdomain.com") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                         modifier = Modifier.fillMaxWidth(),

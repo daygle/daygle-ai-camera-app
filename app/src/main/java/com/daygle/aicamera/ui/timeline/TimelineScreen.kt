@@ -272,7 +272,7 @@ fun TimelineScreen(
                     val density = LocalDensity.current
                     val firstMinute = listOf(data.objectSegments, data.soundSegments, data.motionSegments)
                         .flatten().minOfOrNull { it.startMinute }
-                    LaunchedEffect(data.date, firstMinute != null) {
+                    LaunchedEffect(data.date, firstMinute) {
                         if (firstMinute != null) {
                             val minute = (firstMinute - LEAD_IN_MINUTES).coerceAtLeast(0f)
                             laneScroll.scrollTo(with(density) { (minute * minuteWidth).dp.roundToPx() })
@@ -352,6 +352,8 @@ private fun TimelineLane(
     // of restarting from the width the lane was first composed with.
     val currentMinuteWidth by rememberUpdatedState(minuteWidth)
     val currentOnMinuteWidthChange by rememberUpdatedState(onMinuteWidthChange)
+    val currentOnSegmentClick by rememberUpdatedState(onSegmentClick)
+    val use24Hour = LocalUse24Hour.current
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
@@ -390,14 +392,14 @@ private fun TimelineLane(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width((TOTAL_MINUTES * minuteWidth).dp)
-                    .pointerInput(segments, minuteWidth) {
+                    .pointerInput(segments) {
                         detectTapGestures { offset ->
                             // minuteWidth is in dp; pointer offsets are pixels.
-                            val minute = offset.x / minuteWidth.dp.toPx()
+                            val minute = offset.x / currentMinuteWidth.dp.toPx()
                             val segment = segments.find { 
                                 minute >= it.startMinute && minute <= (it.startMinute + it.durationMinutes)
                             }
-                            segment?.let { onSegmentClick(it.recordingId) }
+                            segment?.let { currentOnSegmentClick(it.recordingId) }
                         }
                     }
             ) {
@@ -418,7 +420,7 @@ private fun TimelineLane(
                         // starting on the line reads as that hour.
                         drawIntoCanvas { canvas ->
                             canvas.nativeCanvas.drawText(
-                                String.format(locale, "%02d:00", hour),
+                                LocalTime.of(hour, 0).format(timeFormatter(use24Hour, locale)),
                                 x + 4.dp.toPx(),
                                 size.height - 8.dp.toPx(),
                                 textPaint

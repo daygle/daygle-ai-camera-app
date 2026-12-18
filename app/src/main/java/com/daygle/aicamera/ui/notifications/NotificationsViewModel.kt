@@ -64,24 +64,31 @@ class NotificationsViewModel @Inject constructor(
     /** Whether the admin's test recipients have been read from the server. */
     private var targetsLoaded = false
     private var targetsJob: Job? = null
+    /** Set once the user edits a field, so a late load cannot overwrite their input. */
+    private var userEdited = false
+    /** True when the saved config could not be read; saving would overwrite it with blanks. */
+    private var loadFailed = false
 
     init {
         viewModelScope.launch {
             val config = suspendRunCatching { store.current() }.getOrElse {
+                loadFailed = true
                 Log.w(TAG, "Could not read the alert settings", it)
                 _state.update { s -> s.copy(message = "Couldn't read the saved alert settings.") }
                 return@launch
             }
-            _state.update {
-                it.copy(
-                    enabled = config.enabled,
-                    serverUrl = config.serverUrl,
-                    topic = config.topic,
-                    username = config.username,
-                    password = config.password,
-                    followServer = config.followServer != false,
-                    userTopic = config.userTopic,
-                )
+            if (!userEdited) {
+                _state.update {
+                    it.copy(
+                        enabled = config.enabled,
+                        serverUrl = config.serverUrl,
+                        topic = config.topic,
+                        username = config.username,
+                        password = config.password,
+                        followServer = config.followServer != false,
+                        userTopic = config.userTopic,
+                    )
+                }
             }
         }
         watchConnectivity()
@@ -187,14 +194,15 @@ class NotificationsViewModel @Inject constructor(
      * way the choice is kept by the next save.
      */
     fun setFollowServer(follow: Boolean) {
+        userEdited = true
         _state.update { it.copy(followServer = follow, message = null) }
         if (follow) autofillFromServer()
     }
 
-    fun onServerUrl(value: String) = _state.update { it.copy(serverUrl = value, message = null) }
-    fun onTopic(value: String) = _state.update { it.copy(topic = value, message = null) }
-    fun onUsername(value: String) = _state.update { it.copy(username = value, message = null) }
-    fun onPassword(value: String) = _state.update { it.copy(password = value, message = null) }
+    fun onServerUrl(value: String) { userEdited = true; _state.update { it.copy(serverUrl = value, message = null) } }
+    fun onTopic(value: String) { userEdited = true; _state.update { it.copy(topic = value, message = null) } }
+    fun onUsername(value: String) { userEdited = true; _state.update { it.copy(username = value, message = null) } }
+    fun onPassword(value: String) { userEdited = true; _state.update { it.copy(password = value, message = null) } }
 
     /** Pull the ntfy server/topic (and credentials, if the account is admin) from the server. */
     private fun autofillFromServer() {
@@ -229,7 +237,13 @@ class NotificationsViewModel @Inject constructor(
 
     /** Persist the config and start/stop the listener. [enabled] reflects the switch. */
     fun commit(enabled: Boolean, onSaved: (Boolean) -> Unit) {
+        if (loadFailed && !userEdited) {
+            _state.update { it.copy(message = "Couldn't read the saved alert settings. Try again.") }
+            return
+        }
+        userEdited = true
         val s = _state.value
+        val previousEnabled = s.enabled
         val config = NotificationConfig(
             enabled = enabled && s.canEnable,
             serverUrl = s.serverUrl,
@@ -248,7 +262,7 @@ class NotificationsViewModel @Inject constructor(
                 onSaved(config.enabled)
             }.onFailure {
                 Log.w(TAG, "Could not save the alert settings", it)
-                _state.update { s -> s.copy(message = "Couldn't save the alert settings. Try again.") }
+                _state.update { s -> s.copy(enabled = previousEnabled, message = "Couldn't save the alert settings. Try again.") }
             }
         }
     }
