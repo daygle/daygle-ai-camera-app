@@ -107,6 +107,23 @@ class ServerSettingsStateTest {
     }
 
     @Test
+    fun replacementPasswordsPreserveSurroundingWhitespace() {
+        for (group in listOf(EMAIL, PUSH)) {
+            for (password in listOf(" leading", "trailing ", "  both ends  ", " tab\\t")) {
+                val submitted = ServerSettingsUiState(
+                    drafts = mapOf(draftKey(group, "password") to JsonPrimitive(password)),
+                )
+                assertEquals(JsonPrimitive(password), submitted.payload(group)["password"])
+                assertNull(validateServerSettings(group, submitted.values(group)))
+            }
+            val blank = ServerSettingsUiState(
+                drafts = mapOf(draftKey(group, "password") to JsonPrimitive("   ")),
+            )
+            assertTrue(blank.payload(group).isEmpty())
+        }
+    }
+
+    @Test
     fun recognitionSendsCompleteConfigWhileOtherGroupsSendOnlyDrafts() {
         val baseline = JsonObject(mapOf(
             "enabled" to JsonPrimitive(true), "model_path" to JsonPrimitive("models/face.onnx"),

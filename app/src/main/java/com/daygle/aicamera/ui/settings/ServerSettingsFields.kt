@@ -36,7 +36,9 @@ internal data class SettingField(
             FieldKind.BOOLEAN -> (value as? JsonPrimitive)?.booleanOrNull?.let { JsonPrimitive(it) }
             FieldKind.CHOICE -> raw.takeIf { it in choices }?.let { JsonPrimitive(it) }
             FieldKind.TEXT -> raw.takeIf { allowBlank || it.isNotBlank() }?.let { JsonPrimitive(it) }
-            FieldKind.SECRET -> raw.takeIf { it.isNotBlank() }?.let { JsonPrimitive(it) }
+            // Credentials are opaque: do not trim significant surrounding whitespace.
+            // A blank input still means keep the existing credential.
+            FieldKind.SECRET -> display(value).takeIf { it.isNotBlank() }?.let { JsonPrimitive(it) }
             FieldKind.LIST -> JsonArray(raw.split(',').map(String::trim).filter(String::isNotEmpty).map { JsonPrimitive(it) })
         }
     }
