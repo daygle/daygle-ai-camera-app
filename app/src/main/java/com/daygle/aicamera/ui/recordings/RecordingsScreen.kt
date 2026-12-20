@@ -101,16 +101,23 @@ import com.daygle.aicamera.ui.library.FaceFilterChips
 import com.daygle.aicamera.ui.library.FilterSection
 import com.daygle.aicamera.ui.library.LoadMoreEffect
 import com.daygle.aicamera.ui.library.PagingFooter
+import com.daygle.aicamera.ui.library.RecordingSaveButton
+import com.daygle.aicamera.ui.library.RecordingSaveMessages
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordingsScreen(
     onPlay: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: RecordingsViewModel = hiltViewModel(),
+    savedOnly: Boolean = false,
+    viewModel: RecordingsViewModel = hiltViewModel(key = if (savedOnly) "saved-videos" else "recordings"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showFilterSheet by remember { mutableStateOf(false) }
+    val account by viewModel.recordingSave.account.collectAsStateWithLifecycle()
+    val saving by viewModel.recordingSave.busy.collectAsStateWithLifecycle()
+    RecordingSaveMessages(viewModel.recordingSave)
+    LaunchedEffect(viewModel) { viewModel.open(savedOnly) }
+    var showFilterSheet by remember(viewModel) { mutableStateOf(false) }
     LifecycleResumeEffect(onPause = viewModel::onScreenPaused, onResume = viewModel::onScreenResumed)
 
     if (showFilterSheet) {
@@ -264,7 +271,12 @@ fun RecordingsScreen(
                 ) {
                     if (data.filtered.isEmpty() && !data.hasMore && !data.loadingMore && data.loadMoreError == null) {
                         EmptyState(
-                            if (activeFilterCount > 0) "No recordings match your filters." else "No recordings on the server yet.",
+                            when {
+                                savedOnly && activeFilterCount == 0 -> "No saved videos yet. Save a clip to keep it here."
+                                savedOnly -> "No saved videos match your filters."
+                                activeFilterCount > 0 -> "No recordings match your filters."
+                                else -> "No recordings on the server yet."
+                            },
                         )
                     } else {
                         val lazyListState = rememberLazyListState(
@@ -285,6 +297,12 @@ fun RecordingsScreen(
                                     recording = recording,
                                     cameraNames = cameraNames,
                                     onPlay = { onPlay(recording.id) },
+                                    saveEnabled = !saving,
+                                    onSave = if (account?.isAdmin == true) {
+                                        { viewModel.recordingSave.toggle(recording) }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                             item(key = "paging-footer") {
@@ -535,6 +553,8 @@ private fun RecordingRow(
     recording: Recording,
     cameraNames: Map<String, String>,
     onPlay: () -> Unit,
+    saveEnabled: Boolean,
+    onSave: (() -> Unit)?,
 ) {
     // Row content is derived purely from the recording; compute it once rather
     // than on every recomposition while the list scrolls.
@@ -605,6 +625,9 @@ private fun RecordingRow(
                         falsePositive = recording.falsePositive,
                         shownDetections = detectionsToShow,
                     )
+                    if (recording.isSaved == true) {
+                        Text("Saved", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
                     AiDescriptionText(description?.text)
                 }
             },
@@ -661,6 +684,9 @@ private fun RecordingRow(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                             )
+                        }
+                        if (onSave != null) {
+                            RecordingSaveButton(recording, enabled = saveEnabled, onClick = onSave)
                         }
                         if (recording.mediaReady) {
                             IconButton(

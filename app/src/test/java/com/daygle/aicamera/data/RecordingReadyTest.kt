@@ -2,7 +2,10 @@ package com.daygle.aicamera.data
 
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.Recording
+import com.daygle.aicamera.data.model.RecordingSavedRequest
+import com.daygle.aicamera.data.model.RecordingSavedResponse
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,6 +30,20 @@ class RecordingReadyTest {
     @Test
     fun recordingWithoutFlagReadsAsReady() {
         assertTrue(json.decodeFromString<Recording>("""{"id": 1}""").mediaReady)
+    }
+
+    @Test
+    fun recordingDistinguishesUnsavedFromOlderServerPayloads() {
+        assertEquals(true, json.decodeFromString<Recording>("""{"id": 1, "is_saved": true}""").isSaved)
+        assertEquals(false, json.decodeFromString<Recording>("""{"id": 1, "is_saved": false}""").isSaved)
+        assertNull(json.decodeFromString<Recording>("""{"id": 1}""").isSaved)
+    }
+
+    @Test
+    fun saveRequestAndResponseMatchTheServerContract() {
+        assertEquals("""{"saved":true}""", json.encodeToString(RecordingSavedRequest(saved = true)))
+        assertEquals("""{"saved":false}""", json.encodeToString(RecordingSavedRequest(saved = false)))
+        assertFalse(json.decodeFromString<RecordingSavedResponse>("""{"is_saved": false}""").isSaved)
     }
 
     @Test

@@ -19,6 +19,7 @@ import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.PushSettings
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.Recording
+import com.daygle.aicamera.data.model.RecordingSavedRequest
 import com.daygle.aicamera.data.model.RemoveIgnoreAreaRequest
 import com.daygle.aicamera.data.model.ServerResources
 import com.daygle.aicamera.data.model.StorageStatus
@@ -28,8 +29,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -202,9 +205,13 @@ class CameraRepository(
         }
 
     /** One server-filtered cursor page of recordings (`GET /api/recordings`). */
-    suspend fun recordingsPage(query: LibraryQuery, cursor: String? = null): Result<Page<Recording>> =
+    suspend fun recordingsPage(
+        query: LibraryQuery,
+        cursor: String? = null,
+        savedOnly: Boolean = false,
+    ): Result<Page<Recording>> =
         suspendRunCatching {
-            session.api.recordings(
+            val page = session.api.recordings(
                 limit = PAGE_SIZE,
                 cursor = cursor,
                 cameraId = query.cameraId,
@@ -216,7 +223,15 @@ class CameraRepository(
                 face = query.face,
                 sort = query.sort,
                 falsePositive = query.falsePositive?.queryValue,
+                savedOnly = true.takeIf { savedOnly },
             )
+            // Older servers ignore saved_only and omit is_saved. End the
+            // Saved Videos list instead of showing or paging their ordinary clips.
+            if (savedOnly && page.items.any { it.isSaved != true }) {
+                Page(items = emptyList())
+            } else {
+                page
+            }
         }
 
     /**
@@ -244,6 +259,18 @@ class CameraRepository(
 
     suspend fun recording(recordingId: Int): Result<Recording> =
         suspendRunCatching { session.api.recording(recordingId) }
+
+    data class RecordingSavedChange(val id: Int, val isSaved: Boolean)
+
+    private val _recordingSavedChanges = MutableSharedFlow<RecordingSavedChange>(extraBufferCapacity = 1)
+    val recordingSavedChanges = _recordingSavedChanges.asSharedFlow()
+
+    suspend fun setRecordingSaved(recordingId: Int, saved: Boolean): Result<Boolean> =
+        suspendRunCatching {
+            val result = session.api.setRecordingSaved(recordingId, RecordingSavedRequest(saved))
+            _recordingSavedChanges.emit(RecordingSavedChange(recordingId, result.isSaved))
+            result.isSaved
+        }
 
     /** Pre-grouped timeline for a camera-day; server clamps to the day and localizes via [tzOffsetMinutes]. */
     suspend fun recordingsTimeline(

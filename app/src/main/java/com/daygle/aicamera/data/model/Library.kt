@@ -1,5 +1,6 @@
 package com.daygle.aicamera.data.model
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -71,3 +72,10 @@ data class PersonFacet(
     val name: String = "",
     val count: Int = 0,
 )
+
+/** The server returns the persisted value after updating recording protection. */
+@Serializable
+data class RecordingSavedRequest(val saved: Boolean)
+
+@Serializable
+data class RecordingSavedResponse(@SerialName("is_saved") val isSaved: Boolean)

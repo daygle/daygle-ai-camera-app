@@ -17,6 +17,7 @@ import com.daygle.aicamera.ui.isMotion
 import com.daygle.aicamera.ui.isSound
 import com.daygle.aicamera.ui.isSoundLabel
 import com.daygle.aicamera.ui.library.LibraryPager
+import com.daygle.aicamera.ui.library.RecordingSaveActions
 import com.daygle.aicamera.ui.library.endOfDayIso
 import com.daygle.aicamera.ui.library.startOfDayIso
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -135,7 +136,12 @@ class RecordingsViewModel @Inject constructor(
     private val _state = MutableStateFlow<RecordingsUiState>(RecordingsUiState.Loading)
     val state: StateFlow<RecordingsUiState> = _state.asStateFlow()
 
+    val recordingSave = RecordingSaveActions(viewModelScope, repository)
+
     private var filter = RecordingsFilter()
+    private var savedOnly = false
+    private var initialized = false
+    private var needsSavedRefresh = false
     private var cameras: List<Camera> = emptyList()
     private var facets: LibraryFacets? = null
 
@@ -152,6 +158,24 @@ class RecordingsViewModel @Inject constructor(
     }
 
     init {
+        viewModelScope.launch {
+            repository.recordingSavedChanges.collect { change ->
+                if (!initialized) return@collect
+                if (savedOnly) {
+                    if (visible) reloadRecordings() else needsSavedRefresh = true
+                } else {
+                    val recording = pager.snapshot.items.firstOrNull { it.id == change.id }
+                    if (recording != null) pager.replace(listOf(recording.copy(isSaved = change.isSaved)))
+                }
+            }
+        }
+    }
+
+    fun open(savedOnly: Boolean) {
+        if (initialized) return
+        initialized = true
+        this.savedOnly = savedOnly
+        if (savedOnly) filter = RecordingsFilter(dateStart = null, dateEnd = null)
         load()
     }
 
@@ -175,7 +199,12 @@ class RecordingsViewModel @Inject constructor(
     /** The screen resumed: start re-checking clips the server is still writing. */
     fun onScreenResumed() {
         visible = true
-        refreshProcessing()
+        if (needsSavedRefresh) {
+            needsSavedRefresh = false
+            reloadRecordings()
+        } else {
+            refreshProcessing()
+        }
     }
 
     /** The screen paused: stop re-checking. */
@@ -196,7 +225,7 @@ class RecordingsViewModel @Inject constructor(
 
     private fun reloadRecordings() {
         val query = filter.toQuery()
-        pager.reload({ cursor -> repository.recordingsPage(query, cursor) })
+        pager.reload({ cursor -> repository.recordingsPage(query, cursor, savedOnly) })
     }
 
     private fun loadFacets() {

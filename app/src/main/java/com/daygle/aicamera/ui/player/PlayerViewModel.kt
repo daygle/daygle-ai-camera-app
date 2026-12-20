@@ -1,6 +1,7 @@
 package com.daygle.aicamera.ui.player
 
 import com.daygle.aicamera.ui.library.FalsePositiveActions
+import com.daygle.aicamera.ui.library.RecordingSaveActions
 import android.content.Context
 import android.util.Log
 import androidx.annotation.OptIn
@@ -138,7 +139,18 @@ class PlayerViewModel @Inject constructor(
 
     fun setFalsePositive(falsePositive: Boolean) {
         if (recordingId <= 0) return
-        falsePositives.markRecording(recordingId, falsePositive) { _details.value = it }
+        falsePositives.markRecording(recordingId, falsePositive) { updated ->
+            _details.update { current -> updated.copy(isSaved = current?.isSaved ?: updated.isSaved) }
+        }
+    }
+
+    val recordingSave = RecordingSaveActions(viewModelScope, repository)
+
+    fun toggleSaved() {
+        val recording = _details.value ?: return
+        recordingSave.toggle(recording) { value ->
+            _details.update { it?.copy(isSaved = value) }
+        }
     }
 
     fun setOverlayEnabled(enabled: Boolean) {
