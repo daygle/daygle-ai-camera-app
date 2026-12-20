@@ -176,6 +176,8 @@ data class Recording(
     // False while the server is still writing the clip's file. Null on
     // payloads that omit the flag, which read as ready (as the web UI does).
     @SerialName("media_ready") val mediaReadyFlag: Boolean? = null,
+    // Null means this server does not expose saved recording state.
+    @SerialName("is_saved") val isSaved: Boolean? = null,
     val labels: List<String> = emptyList(),
     val detections: List<Detection> = emptyList(),
     @SerialName("label_confidences") val labelConfidences: Map<String, Double> = emptyMap(),

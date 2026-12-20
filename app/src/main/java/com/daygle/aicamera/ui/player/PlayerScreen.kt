@@ -1,6 +1,8 @@
 package com.daygle.aicamera.ui.player
 
 import com.daygle.aicamera.ui.library.FalsePositiveMessages
+import com.daygle.aicamera.ui.library.RecordingSaveButton
+import com.daygle.aicamera.ui.library.RecordingSaveMessages
 import com.daygle.aicamera.ui.components.FalsePositiveButton
 import android.view.LayoutInflater
 import android.widget.FrameLayout
@@ -98,6 +100,9 @@ fun PlayerScreen(
     val canMark by viewModel.falsePositives.canMark.collectAsStateWithLifecycle()
     val marking by viewModel.falsePositives.busy.collectAsStateWithLifecycle()
     FalsePositiveMessages(viewModel.falsePositives)
+    val account by viewModel.recordingSave.account.collectAsStateWithLifecycle()
+    val saving by viewModel.recordingSave.busy.collectAsStateWithLifecycle()
+    RecordingSaveMessages(viewModel.recordingSave)
     val cameraNames by viewModel.cameraNames.collectAsStateWithLifecycle()
     val overlaySource by viewModel.overlay.collectAsStateWithLifecycle()
     val overlayEnabled by viewModel.overlayEnabled.collectAsStateWithLifecycle()
@@ -147,6 +152,10 @@ fun PlayerScreen(
                     }
                 },
                 actions = {
+                    val recording = details
+                    if (account?.isAdmin == true && recording != null) {
+                        RecordingSaveButton(recording, enabled = !saving, onClick = viewModel::toggleSaved)
+                    }
                     if (error == null) {
                         IconButton(onClick = viewModel::download) {
                             Icon(

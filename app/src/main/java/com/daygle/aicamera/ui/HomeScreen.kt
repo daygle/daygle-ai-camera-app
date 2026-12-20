@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,6 +21,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -148,10 +150,13 @@ private fun ClipsScreen(
             }
         }
         when (selectedClipsTab) {
-            ClipsTab.Recordings -> RecordingsScreen(
-                onPlay = onOpenRecording,
-                modifier = Modifier.fillMaxSize(),
-            )
+            ClipsTab.Recordings, ClipsTab.Saved -> key(selectedClipsTab) {
+                RecordingsScreen(
+                    onPlay = onOpenRecording,
+                    savedOnly = selectedClipsTab == ClipsTab.Saved,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             ClipsTab.Snapshots -> SnapshotsScreen(
                 modifier = Modifier.fillMaxSize(),
             )
@@ -162,4 +167,5 @@ private fun ClipsScreen(
 private enum class ClipsTab(val label: String, val icon: ImageVector) {
     Recordings("Recordings", Icons.Outlined.VideoLibrary),
     Snapshots("Snapshots", Icons.Outlined.Image),
+    Saved("Saved Videos", Icons.Outlined.BookmarkBorder),
 }

@@ -18,6 +18,8 @@ import com.daygle.aicamera.data.model.PushSettings
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.PushTestResponse
 import com.daygle.aicamera.data.model.Recording
+import com.daygle.aicamera.data.model.RecordingSavedRequest
+import com.daygle.aicamera.data.model.RecordingSavedResponse
 import com.daygle.aicamera.data.model.RemoveIgnoreAreaRequest
 import com.daygle.aicamera.data.model.ServerResources
 import com.daygle.aicamera.data.model.StorageStatus
@@ -123,7 +125,14 @@ interface DaygleApi {
         @Query("face") face: String? = null,
         @Query("sort") sort: String? = null,
         @Query("false_positive") falsePositive: String? = null,
+        @Query("saved_only") savedOnly: Boolean? = null,
     ): Page<Recording>
+
+    @PUT("api/recordings/{id}/saved")
+    suspend fun setRecordingSaved(
+        @Path("id") recordingId: Int,
+        @Body request: RecordingSavedRequest,
+    ): RecordingSavedResponse
 
     /** Label and face options, with counts, for one library list's time window. */
     @GET("api/library/facets")
