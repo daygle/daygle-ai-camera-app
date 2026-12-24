@@ -14,11 +14,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 import javax.inject.Inject
 
 internal fun draftKey(group: ServerSettingsGroup, key: String) = "${group.name}:$key"
@@ -114,7 +114,7 @@ class ServerSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             repository.editableServerSettings()
                 .onSuccess { all ->
-                    val sections = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
+                    val sections = mutableMapOf<String, JsonElement>()
                     val unavailable = mutableMapOf<ServerSettingsGroup, String>()
                     for (group in ServerSettingsGroup.entries.filterNot { it.separateRead }) {
                         val section = all[group.section] as? JsonObject

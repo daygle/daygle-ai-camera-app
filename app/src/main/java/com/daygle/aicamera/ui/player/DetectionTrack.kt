@@ -9,9 +9,9 @@ import com.daygle.aicamera.ui.parseTimestamp
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
-import java.util.Locale
 
 /**
  * Detection-track playback for the object overlay: a port of the web player's
@@ -80,7 +80,9 @@ fun normalizeBox(box: TrackBox?, frameWidth: Int, frameHeight: Int): TrackBox? {
     )
 }
 
-private val GENERIC_LABELS = setOf("", "motion", "alert", "human", "object", "none", "off", "continuous")
+// Labels that only say something happened, not what.
+private val GENERIC_TRIGGER_LABELS = setOf("motion", "alert", "human", "object", "none", "off", "continuous")
+private val GENERIC_LABELS = GENERIC_TRIGGER_LABELS + ""
 
 /**
  * A concrete object explains an overlapping generic motion box, so drop motion
@@ -334,23 +336,28 @@ fun configuredOverlayLabels(settings: SystemSettings): Set<String> = buildSet {
 
 /**
  * Camera zones the clip's detections fell in: the event's detections plus any
- * later ones on the track. Sound clips have none.
+ * later ones on its decoded [track]. Sound clips have none.
  */
-fun recordingZoneNames(recording: Recording): List<String> {
+fun recordingZoneNames(
+    recording: Recording,
+    track: List<TrackFrame> = parseDetectionTrack(recording.track),
+): List<String> {
     if (isSoundDetection(recording.source, recording.triggerType, recording.triggerLabel, recording.labels)) {
         return emptyList()
     }
     val fromEvent = recording.detections.mapNotNull { it.zoneName }
-    val fromTrack = parseDetectionTrack(recording.track).flatMap { frame -> frame.detections.mapNotNull { it.zoneName } }
+    val fromTrack = track.flatMap { frame -> frame.detections.mapNotNull { it.zoneName } }
     return (fromEvent + fromTrack).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 }
 
-// Labels that only say something happened; dropped when a specific object was detected.
-private val GENERIC_TRIGGER_LABELS = setOf("motion", "alert", "human", "object", "none", "off", "continuous")
-
-/** The overlay for [recording], or null when it has nothing to draw. */
-fun overlaySource(recording: Recording): OverlaySource? {
-    val track = parseDetectionTrack(recording.track)
+/**
+ * The overlay for [recording], or null when it has nothing to draw. Pass
+ * [track] when it is already decoded.
+ */
+fun overlaySource(
+    recording: Recording,
+    track: List<TrackFrame> = parseDetectionTrack(recording.track),
+): OverlaySource? {
     if (track.any { frame -> frame.detections.isNotEmpty() }) return OverlaySource(track = track)
 
     val boxed = recording.detections.mapNotNull { det ->
@@ -358,6 +365,7 @@ fun overlaySource(recording: Recording): OverlaySource? {
             det.width ?: return@mapNotNull null, det.height ?: return@mapNotNull null)
         TrackDetection(label = det.label, confidence = det.confidence, box = box)
     }
+    // Generic boxes only add noise once a specific object was detected.
     val specific = boxed.filter { it.normalizedLabel !in GENERIC_TRIGGER_LABELS }
     val boxes = specific.ifEmpty { boxed }
     if (boxes.isEmpty()) return null

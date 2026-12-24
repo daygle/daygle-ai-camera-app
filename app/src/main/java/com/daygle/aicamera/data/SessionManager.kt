@@ -27,6 +27,16 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
+ * The origin a browser would send for this address: scheme, host and any
+ * non-default port. Never the path, which a server behind a reverse-proxy
+ * prefix (`https://host/daygle/`) has in its base URL.
+ */
+internal fun HttpUrl.origin(): String = newBuilder()
+    .username("").password("")
+    .encodedPath("/").query(null).fragment(null)
+    .build().toString().trimEnd('/')
+
+/**
  * Thrown when Cloudflare Access intercepts a request because the service token
  * is missing or invalid. Extends [IOException] so OkHttp/Retrofit surface it as
  * an ordinary network failure.
@@ -57,18 +67,6 @@ class SessionManager {
 
     private val connection: Connection get() = sessionState.connection
 
-    @Volatile
-    private var cfAccessClientId: String = ""
-
-    @Volatile
-    private var cfAccessClientSecret: String = ""
-
-    @Volatile
-    private var customHeaderName: String = ""
-
-    @Volatile
-    private var customHeaderValue: String = ""
-
     private val cookieManager = CookieManager(null, CookiePolicy.ACCEPT_ALL)
     private val cookieJar = JavaNetCookieJar(cookieManager)
     private val loginLock = Any()
@@ -84,15 +82,7 @@ class SessionManager {
         redactHeader("CF-Access-Client-Secret")
     }
 
-    private val cloudflareAccessInterceptor = CloudflareAccessInterceptor(
-        clientIdProvider = { cfAccessClientId },
-        clientSecretProvider = { cfAccessClientSecret }
-    )
-
-    private val customHeaderInterceptor = CustomHeaderInterceptor(
-        nameProvider = { customHeaderName },
-        valueProvider = { customHeaderValue }
-    )
+    private val serverHeadersInterceptor = ServerHeadersInterceptor(::connectionFor)
 
     /** Bare client used only for the login handshake. */
     private val authClient: OkHttpClient = baseClientBuilder().build()
@@ -119,8 +109,7 @@ class SessionManager {
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
-        .addInterceptor(cloudflareAccessInterceptor)
-        .addInterceptor(customHeaderInterceptor)
+        .addInterceptor(serverHeadersInterceptor)
         .apply {
             if (BuildConfig.DEBUG) addInterceptor(logging)
         }
@@ -131,28 +120,30 @@ class SessionManager {
 
     val currentBaseUrl: String? get() = baseUrl?.toString()?.trimEnd('/')
 
-    /** Whether [host] is the configured Daygle server's host. */
-    fun isServerHost(host: String): Boolean = baseUrl?.host.equals(host, ignoreCase = true)
+    /** The server's origin, for the `Origin` header its CSRF check needs on writes. */
+    val currentOrigin: String? get() = baseUrl?.origin()
 
-    fun currentCfAccessClientId(): String = cfAccessClientId
-    fun currentCfAccessClientSecret(): String = cfAccessClientSecret
+    /**
+     * The configured connection if [url] is on its server's host, else null.
+     * Reads one [SessionState], so the secrets returned always belong to the
+     * host that was checked.
+     */
+    internal fun connectionFor(url: HttpUrl): Connection? {
+        val state = sessionState
+        return state.connection.takeIf { state.baseUrl?.host == url.host }
+    }
 
     fun update(connection: Connection) {
         val normalized = normalizeBaseUrl(connection.baseUrl)
         val previous = sessionState
         val changed = normalized != previous.baseUrl || connection != previous.connection
-        
+
+        val customHeaderName = connection.customHeaderName.trim()
+        if (customHeaderName.isNotEmpty()) logging.redactHeader(customHeaderName)
+
         // The address and its credentials are published together (see [SessionState]).
         sessionState = SessionState(normalized, connection)
-        this.cfAccessClientId = connection.cfAccessClientId.trim()
-        this.cfAccessClientSecret = connection.cfAccessClientSecret
-        this.customHeaderName = connection.customHeaderName.trim()
-        this.customHeaderValue = connection.customHeaderValue
-        
-        if (customHeaderName.isNotBlank()) {
-            logging.redactHeader(customHeaderName)
-        }
-        
+
         if (changed) {
             cookieManager.cookieStore.removeAll()
             sessionGeneration.incrementAndGet()
@@ -242,7 +233,7 @@ class SessionManager {
             }
             val logoutRequest = Request.Builder()
                 .url(base.newBuilder().addPathSegment("logout").build())
-                .header("Origin", base.toString().trimEnd('/'))
+                .header("Origin", base.origin())
                 .apply { if (!csrfToken.isNullOrEmpty()) header(CSRF_HEADER, csrfToken) }
                 .post(FormBody.Builder().build())
                 .build()
@@ -269,7 +260,7 @@ class SessionManager {
         val conn = state.connection
         if (!conn.isConfigured) return LoginResult.NotConfigured
         val loginUrl = base.newBuilder().addPathSegment("login").build()
-        
+
         return try {
             val token = authClient.newCall(Request.Builder().url(loginUrl).get().build())
                 .execute().use { pageResponse ->
@@ -291,19 +282,23 @@ class SessionManager {
                 .add("password", conn.password)
                 .add("csrf_token", token)
                 .build()
-                
+
             val postRequest = Request.Builder()
                 .url(loginUrl)
-                .header("Origin", base.toString().trimEnd('/'))
+                .header("Origin", base.origin())
                 .post(form)
                 .build()
-                
+
             authClient.newCall(postRequest).execute().use { response ->
                 if (isCloudflareAccessRejection(response)) {
                     return LoginResult.Error(CLOUDFLARE_ACCESS_MESSAGE)
                 }
                 if (response.code == 429) {
-                    return LoginResult.Error(rateLimitedMessage(response.header("Retry-After")?.toIntOrNull()))
+                    val retryAfter = response.header("Retry-After")?.toIntOrNull()?.takeIf { it > 0 }
+                    return LoginResult.Error(
+                        rateLimitedMessage(retryAfter),
+                        retryAfterSeconds = retryAfter ?: DEFAULT_RATE_LIMIT_SECONDS,
+                    )
                 }
                 if (response.code in 500..599) {
                     return LoginResult.Error(mapHttpError(response.code, "/login"))
@@ -329,7 +324,7 @@ class SessionManager {
     }
 
     private fun rateLimitedMessage(retryAfterSeconds: Int?): String =
-        if (retryAfterSeconds != null && retryAfterSeconds > 0) {
+        if (retryAfterSeconds != null) {
             "Too many login attempts. Wait $retryAfterSeconds seconds and try again."
         } else {
             "Too many login attempts. Wait a moment and try again."
@@ -348,6 +343,9 @@ class SessionManager {
     companion object {
         private const val TAG = "SessionManager"
         private const val CSRF_HEADER = "X-CSRF-Token"
+
+        /** Wait after a 429 that doesn't say how long. */
+        private const val DEFAULT_RATE_LIMIT_SECONDS = 60
         private val UNCONFIGURED_BASE_URL = "http://localhost/".toHttpUrl()
         const val CLOUDFLARE_ACCESS_MESSAGE =
             "This server is protected by Cloudflare Access. Add your service token in settings to sign in."
@@ -391,6 +389,11 @@ class SessionManager {
             return doubleQuoted.ifEmpty { singleQuoted }.ifEmpty { unquoted }.ifEmpty { null }
         }
 
+        /**
+         * The server address as a base URL ending in `/`, https unless `http://`
+         * is typed. A query, fragment or `user:pass@` pasted along with it is
+         * dropped: it would otherwise end up in every request built from it.
+         */
         fun normalizeBaseUrl(raw: String): HttpUrl? {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return null
@@ -398,11 +401,11 @@ class SessionManager {
                 trimmed.startsWith("https://", ignoreCase = true)
             val withScheme = if (hasScheme) trimmed else "https://$trimmed"
             val url = withScheme.toHttpUrlOrNull() ?: return null
-            return if (url.pathSegments.last().isNotEmpty()) {
-                url.newBuilder().addPathSegment("").build()
-            } else {
-                url
-            }
+            return url.newBuilder()
+                .username("").password("")
+                .query(null).fragment(null)
+                .apply { if (url.pathSegments.last().isNotEmpty()) addPathSegment("") }
+                .build()
         }
     }
 }
@@ -411,5 +414,7 @@ sealed interface LoginResult {
     data object Success : LoginResult
     data object InvalidCredentials : LoginResult
     data object NotConfigured : LoginResult
-    data class Error(val message: String) : LoginResult
+
+    /** [retryAfterSeconds] is set when the server asked to wait before another attempt. */
+    data class Error(val message: String, val retryAfterSeconds: Int? = null) : LoginResult
 }

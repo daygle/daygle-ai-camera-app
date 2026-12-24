@@ -1,9 +1,5 @@
 package com.daygle.aicamera.ui.events
 
-import com.daygle.aicamera.data.model.DetectionVerdictFilter
-import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
-import androidx.compose.material.icons.filled.DoNotDisturbOn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GraphicEq
@@ -27,13 +24,12 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,12 +41,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.daygle.aicamera.data.model.AiVerdict
+import com.daygle.aicamera.data.model.DetectionVerdictFilter
 import com.daygle.aicamera.data.model.FaceFacets
 import com.daygle.aicamera.ui.components.aiVerdictIcon
 import com.daygle.aicamera.ui.formatEventLabel
+import com.daygle.aicamera.ui.library.ChipRow
 import com.daygle.aicamera.ui.library.DateRangeFilterDialog
 import com.daygle.aicamera.ui.library.FaceFilterChips
+import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
+import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
+import com.daygle.aicamera.ui.library.LibraryFilterChip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,37 +108,22 @@ internal fun EventsFilterSheet(
 
             // Sort By
             FilterSection(title = "Sort By", icon = Icons.AutoMirrored.Filled.Sort) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    EventsSortOrder.entries.forEach { sort ->
-                        FilterChip(
-                            selected = state.sortOrder == sort,
-                            onClick = { viewModel.setSortOrder(sort) },
-                            label = { Text(sort.label) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                }
+                FilterChips(
+                    options = EventsSortOrder.entries,
+                    isSelected = { state.sortOrder == it },
+                    onClick = viewModel::setSortOrder,
+                    label = { it.label },
+                )
             }
 
             // High Priority Toggle
             FilterSection(title = "Alerts", icon = Icons.Filled.NotificationsActive) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
+                ChipRow {
+                    LibraryFilterChip(
+                        label = "Fired Alerts",
                         selected = state.alertedOnly,
                         onClick = { viewModel.setAlertedOnly(!state.alertedOnly) },
-                        label = { Text("Fired Alerts") },
-                        leadingIcon = { if (state.alertedOnly) Icon(Icons.Filled.NotificationsActive, null, Modifier.size(18.dp)) },
-                        shape = RoundedCornerShape(12.dp)
+                        leadingIcon = Icons.Filled.NotificationsActive.takeIf { state.alertedOnly },
                     )
                 }
             }
@@ -145,30 +131,23 @@ internal fun EventsFilterSheet(
             // The AI alert verification verdict: check what the model stopped
             // (Filtered) or what went out without a verdict (Unverified).
             FilterSection(title = "AI Check", icon = Icons.Filled.Verified) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                ChipRow {
                     AiVerdict.entries.forEach { verdict ->
                         val selected = state.aiCheck == verdict
-                        FilterChip(
+                        LibraryFilterChip(
+                            label = verdict.label,
                             selected = selected,
                             onClick = { viewModel.setAiCheck(if (selected) null else verdict) },
-                            label = { Text(verdict.label) },
-                            leadingIcon = { Icon(aiVerdictIcon(verdict), null, Modifier.size(18.dp)) },
-                            shape = RoundedCornerShape(12.dp)
+                            leadingIcon = aiVerdictIcon(verdict),
                         )
                     }
                     // The AI's verdict on a detected object, from any AI check.
                     DetectionVerdictFilter.entries.forEach { option ->
                         val selected = state.objectCheck == option
-                        FilterChip(
+                        LibraryFilterChip(
+                            label = option.label,
                             selected = selected,
                             onClick = { viewModel.setObjectCheck(if (selected) null else option) },
-                            label = { Text(option.label) },
-                            shape = RoundedCornerShape(12.dp)
                         )
                     }
                 }
@@ -182,21 +161,12 @@ internal fun EventsFilterSheet(
 
             // Type (Object vs Sound)
             FilterSection(title = "Detection Type", icon = Icons.Filled.History) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    availableModes.forEach { mode ->
-                        FilterChip(
-                            selected = mode in state.selectedModes,
-                            onClick = { viewModel.toggleMode(mode) },
-                            label = { Text(mode) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                }
+                FilterChips(
+                    options = availableModes,
+                    isSelected = { it in state.selectedModes },
+                    onClick = viewModel::toggleMode,
+                    label = { it },
+                )
             }
 
             // Date Range
@@ -212,83 +182,47 @@ internal fun EventsFilterSheet(
             // Trigger Types
             if (availableTriggerTypes.isNotEmpty()) {
                 FilterSection(title = "Specific Trigger", icon = Icons.Filled.History) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableTriggerTypes.forEach { type ->
-                            FilterChip(
-                                selected = type in state.selectedTriggerTypes,
-                                onClick = { viewModel.toggleTriggerType(type) },
-                                label = { Text(formatEventLabel(type)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableTriggerTypes,
+                        isSelected = { it in state.selectedTriggerTypes },
+                        onClick = viewModel::toggleTriggerType,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
             // Cameras
             if (availableSources.isNotEmpty()) {
                 FilterSection(title = "Cameras", icon = Icons.Filled.Videocam) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableSources.forEach { source ->
-                            FilterChip(
-                                selected = source in state.selectedCameras,
-                                onClick = { viewModel.toggleCamera(source) },
-                                label = { Text(cameraMap[source] ?: formatEventLabel(source)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableSources,
+                        isSelected = { it in state.selectedCameras },
+                        onClick = viewModel::toggleCamera,
+                        label = { cameraMap[it] ?: formatEventLabel(it) },
+                    )
                 }
             }
 
             // Labels
             if (availableObjectLabels.isNotEmpty()) {
                 FilterSection(title = "Object Detections", icon = Icons.Filled.FilterList) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableObjectLabels.forEach { label ->
-                            FilterChip(
-                                selected = label in state.selectedLabels,
-                                onClick = { viewModel.toggleLabel(label) },
-                                label = { Text(formatEventLabel(label)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableObjectLabels,
+                        isSelected = { it in state.selectedLabels },
+                        onClick = viewModel::toggleLabel,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
             if (availableSoundLabels.isNotEmpty()) {
                 FilterSection(title = "Sound Detections", icon = Icons.Filled.GraphicEq) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableSoundLabels.forEach { label ->
-                            FilterChip(
-                                selected = label in state.selectedLabels,
-                                onClick = { viewModel.toggleLabel(label) },
-                                label = { Text(formatEventLabel(label)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableSoundLabels,
+                        isSelected = { it in state.selectedLabels },
+                        onClick = viewModel::toggleLabel,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
@@ -300,21 +234,12 @@ internal fun EventsFilterSheet(
 
             if (availableAiTags.isNotEmpty()) {
                 FilterSection(title = "AI Tags", icon = Icons.Filled.AutoAwesome) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableAiTags.forEach { tag ->
-                            FilterChip(
-                                selected = tag in state.selectedLabels,
-                                onClick = { viewModel.toggleLabel(tag) },
-                                label = { Text(formatEventLabel(tag)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableAiTags,
+                        isSelected = { it in state.selectedLabels },
+                        onClick = viewModel::toggleLabel,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 

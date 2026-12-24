@@ -4,16 +4,19 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.SingletonImageLoader
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.NotificationSettingsStore
 import com.daygle.aicamera.data.suspendRunCatching
 import com.daygle.aicamera.push.PushController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 enum class StartDestination { LOADING, ONBOARDING, CONNECT, HOME }
@@ -68,6 +71,7 @@ class RootViewModel @Inject constructor(
      * and its ntfy subscription. Clearing the subscription matters - otherwise
      * the boot receiver and keep-alive worker would restart the listener (with
      * the stored ntfy credentials) for a server the user has signed out of.
+     * Cached snapshots go too: they are pictures from the user's cameras.
      */
     fun disconnect(onDone: () -> Unit) {
         PushController.stop(context)
@@ -76,9 +80,17 @@ class RootViewModel @Inject constructor(
                 .onFailure { Log.w(TAG, "Could not clear the alert settings", it) }
             suspendRunCatching { repository.disconnect() }
                 .onFailure { Log.w(TAG, "Could not sign out cleanly", it) }
+            suspendRunCatching { clearImageCaches() }
+                .onFailure { Log.w(TAG, "Could not clear the cached images", it) }
             _start.value = StartDestination.CONNECT
             onDone()
         }
+    }
+
+    private suspend fun clearImageCaches() = withContext(Dispatchers.IO) {
+        val imageLoader = SingletonImageLoader.get(context)
+        imageLoader.memoryCache?.clear()
+        imageLoader.diskCache?.clear()
     }
 
     private companion object {

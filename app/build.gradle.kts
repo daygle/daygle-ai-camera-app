@@ -90,6 +90,12 @@ android {
         }
     }
 
+    testOptions {
+        // Classes under test log through android.util.Log, which otherwise
+        // throws in local unit tests.
+        unitTests.isReturnDefaultValues = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21

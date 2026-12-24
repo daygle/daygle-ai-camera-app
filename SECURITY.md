@@ -3,7 +3,10 @@
 The Daygle AI Camera **Android app** is a viewer client for the self-hosted
 [Daygle AI Camera server](https://github.com/daygle/daygle-ai-camera). All
 camera management, credentials, AI configuration, and rule setup live on the
-server; this app only reads data over the network.
+server. The app mostly reads data; it also marks false positives and, for
+administrators, saves recordings and changes alert recipients, AI Insights and
+some server settings. The server authorizes every one of those writes, which
+carry the session's CSRF token.
 
 ## Supported versions
 

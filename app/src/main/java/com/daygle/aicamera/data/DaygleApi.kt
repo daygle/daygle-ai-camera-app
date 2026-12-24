@@ -5,7 +5,6 @@ import com.daygle.aicamera.data.model.AiInsightsResponse
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthMe
-import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.CameraHealthResponse
 import com.daygle.aicamera.data.model.CamerasResponse
 import com.daygle.aicamera.data.model.Event
@@ -36,10 +35,8 @@ import retrofit2.http.Query
 
 /**
  * Endpoints on the Daygle AI Camera server consumed by the app. All are reads
- * except [pushTest], [saveCamerasConfig], [saveFaceRules],
- * [saveCameraOfflineSettings] and the false-positive marks, which need the
- * session's CSRF token and a same-origin `Origin` header (see
- * [CameraRepository.sendPushTest]).
+ * except the `POST` and `PUT` calls, which need the session's CSRF token and a
+ * same-origin `Origin` header (see `CameraRepository.withCsrf`).
  */
 interface DaygleApi {
 
@@ -130,6 +127,8 @@ interface DaygleApi {
 
     @PUT("api/recordings/{id}/saved")
     suspend fun setRecordingSaved(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
         @Path("id") recordingId: Int,
         @Body request: RecordingSavedRequest,
     ): RecordingSavedResponse

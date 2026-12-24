@@ -34,6 +34,22 @@ class SessionManagerTest {
     }
 
     @Test
+    fun normalizeBaseUrl_dropsQueryFragmentAndUserInfo() {
+        assertEquals(
+            "https://example.com/daygle/",
+            SessionManager.normalizeBaseUrl("https://sam:pw@example.com/daygle?next=/events#top").toString(),
+        )
+    }
+
+    @Test
+    fun origin_leavesOutThePathAndDefaultPort() {
+        fun origin(url: String) = SessionManager.normalizeBaseUrl(url)!!.origin()
+        assertEquals("https://example.com", origin("https://example.com:443/daygle"))
+        assertEquals("http://10.0.0.2:8080", origin("http://10.0.0.2:8080"))
+        assertEquals("https://[::1]:8443", origin("https://[::1]:8443/daygle/"))
+    }
+
+    @Test
     fun normalizeBaseUrl_rejectsBlankAndInvalidInput() {
         assertNull(SessionManager.normalizeBaseUrl("   "))
         assertNull(SessionManager.normalizeBaseUrl("https://"))

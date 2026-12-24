@@ -1,7 +1,5 @@
 package com.daygle.aicamera.ui.player
 
-import com.daygle.aicamera.ui.library.FalsePositiveActions
-import com.daygle.aicamera.ui.library.RecordingSaveActions
 import android.content.Context
 import android.util.Log
 import androidx.annotation.OptIn
@@ -15,17 +13,21 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.daygle.aicamera.data.AppPreferencesStore
 import com.daygle.aicamera.data.CameraRepository
-import com.daygle.aicamera.data.suspendRunCatching
 import com.daygle.aicamera.data.model.Recording
-import com.daygle.aicamera.data.model.Camera
+import com.daygle.aicamera.data.suspendRunCatching
+import com.daygle.aicamera.ui.library.FalsePositiveActions
+import com.daygle.aicamera.ui.library.RecordingSaveActions
 import com.daygle.aicamera.util.FileDownloader
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,8 +38,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.TimeUnit
-import javax.inject.Inject
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
@@ -54,6 +54,10 @@ class PlayerViewModel @Inject constructor(
     val details: StateFlow<Recording?> = _details.asStateFlow()
 
     private val _overlayBase = MutableStateFlow<OverlaySource?>(null)
+
+    /** Camera zones the clip's detections fell in; empty until loaded. */
+    private val _zoneNames = MutableStateFlow<List<String>>(emptyList())
+    val zoneNames: StateFlow<List<String>> = _zoneNames.asStateFlow()
 
     /** Labels the cameras act on (null until loaded, or for non-admin users: no filter). */
     private val _labelFilter = MutableStateFlow<Set<String>?>(null)
@@ -129,7 +133,14 @@ class PlayerViewModel @Inject constructor(
             // Best effort: playback works without the details panel.
             repository.recording(recordingId).onSuccess { recording ->
                 _details.value = recording
-                _overlayBase.value = withContext(Dispatchers.Default) { overlaySource(recording) }
+                // A long clip's track holds thousands of detections: decode it
+                // once, and off the main thread.
+                val (overlay, zones) = withContext(Dispatchers.Default) {
+                    val track = parseDetectionTrack(recording.track)
+                    overlaySource(recording, track) to recordingZoneNames(recording, track)
+                }
+                _overlayBase.value = overlay
+                _zoneNames.value = zones
             }
         }
     }
@@ -180,7 +191,7 @@ class PlayerViewModel @Inject constructor(
         val streamClient = repository.httpClient().newBuilder()
             .readTimeout(STREAM_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
-        val dataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(streamClient)
+        val dataSourceFactory = OkHttpDataSource.Factory(streamClient)
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)

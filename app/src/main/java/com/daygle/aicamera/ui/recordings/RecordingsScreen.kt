@@ -1,7 +1,5 @@
 package com.daygle.aicamera.ui.recordings
 
-import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
-import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -29,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GraphicEq
@@ -53,11 +52,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +80,7 @@ import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.aiTags
 import com.daygle.aicamera.data.model.faceIdentities
+import com.daygle.aicamera.data.model.mergedByLabel
 import com.daygle.aicamera.ui.LifecycleResumeEffect
 import com.daygle.aicamera.ui.LocalUse24Hour
 import com.daygle.aicamera.ui.components.AiDescriptionText
@@ -98,6 +98,8 @@ import com.daygle.aicamera.ui.isMotion
 import com.daygle.aicamera.ui.isSound
 import com.daygle.aicamera.ui.library.DateRangeFilterDialog
 import com.daygle.aicamera.ui.library.FaceFilterChips
+import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
+import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
 import com.daygle.aicamera.ui.library.LoadMoreEffect
 import com.daygle.aicamera.ui.library.PagingFooter
@@ -143,7 +145,7 @@ fun RecordingsScreen(
             val data = s.data
             val activeFilterCount = data.filter.activeCount()
             val cameraNames = remember(data.cameras) { data.cameras.associate { it.id to it.displayName } }
-            
+
             Column(modifier) {
                 // Modern Search & Filter Bar
                 Surface(
@@ -177,7 +179,7 @@ fun RecordingsScreen(
                                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                             )
                         )
-                        
+
                         BadgedBox(
                             badge = {
                                 if (activeFilterCount > 0) {
@@ -233,17 +235,17 @@ fun RecordingsScreen(
                             onClick = { showFilterSheet = true },
                             label = { Text(dateRangeLabel(data.filter.dateStart, data.filter.dateEnd)) },
                             leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, Modifier.size(18.dp)) },
-                            trailingIcon = { 
+                            trailingIcon = {
                                 Icon(
-                                    Icons.Filled.Clear, 
-                                    null, 
+                                    Icons.Filled.Clear,
+                                    null,
                                     Modifier.size(16.dp).clickable { viewModel.setDateRange(null, null) }
-                                ) 
+                                )
                             },
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
-                    
+
                     if (activeFilterCount > 0) {
                         TextButton(onClick = viewModel::clearFilters) {
                             Text("Reset", style = MaterialTheme.typography.labelLarge)
@@ -376,21 +378,12 @@ private fun RecordingsFilterSheet(
 
             // Sort By
             FilterSection(title = "Sort By", icon = Icons.AutoMirrored.Filled.Sort) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SortOrder.entries.forEach { sort ->
-                        FilterChip(
-                            selected = state.sortOrder == sort,
-                            onClick = { viewModel.setSortOrder(sort) },
-                            label = { Text(sort.label) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                }
+                FilterChips(
+                    options = SortOrder.entries,
+                    isSelected = { state.sortOrder == it },
+                    onClick = viewModel::setSortOrder,
+                    label = { it.label },
+                )
             }
 
             // Hide what the server's AI check or a user marked as false
@@ -401,21 +394,12 @@ private fun RecordingsFilterSheet(
 
             // Type (Object vs Sound)
             FilterSection(title = "Detection Type", icon = Icons.Filled.History) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    availableModes.forEach { mode ->
-                        FilterChip(
-                            selected = mode in state.selectedModes,
-                            onClick = { viewModel.toggleMode(mode) },
-                            label = { Text(mode) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                }
+                FilterChips(
+                    options = availableModes,
+                    isSelected = { it in state.selectedModes },
+                    onClick = viewModel::toggleMode,
+                    label = { it },
+                )
             }
 
             // Date Range
@@ -431,83 +415,47 @@ private fun RecordingsFilterSheet(
             // Trigger Types
             if (availableTriggerTypes.isNotEmpty()) {
                 FilterSection(title = "Specific Trigger", icon = Icons.Filled.History) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableTriggerTypes.forEach { type ->
-                            FilterChip(
-                                selected = type in state.selectedTriggerTypes,
-                                onClick = { viewModel.toggleTriggerType(type) },
-                                label = { Text(formatEventLabel(type)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableTriggerTypes,
+                        isSelected = { it in state.selectedTriggerTypes },
+                        onClick = viewModel::toggleTriggerType,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
             // Cameras
             if (availableCameras.isNotEmpty()) {
                 FilterSection(title = "Cameras", icon = Icons.Filled.Videocam) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableCameras.forEach { cam ->
-                            FilterChip(
-                                selected = cam in state.selectedCameras,
-                                onClick = { viewModel.toggleCamera(cam) },
-                                label = { Text(cameraMap[cam] ?: formatEventLabel(cam)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableCameras,
+                        isSelected = { it in state.selectedCameras },
+                        onClick = viewModel::toggleCamera,
+                        label = { cameraMap[it] ?: formatEventLabel(it) },
+                    )
                 }
             }
 
             // Labels
             if (availableObjectLabels.isNotEmpty()) {
                 FilterSection(title = "Object Activity", icon = Icons.Filled.FilterList) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableObjectLabels.forEach { label ->
-                            FilterChip(
-                                selected = label in state.selectedLabels,
-                                onClick = { viewModel.toggleLabel(label) },
-                                label = { Text(formatEventLabel(label)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableObjectLabels,
+                        isSelected = { it in state.selectedLabels },
+                        onClick = viewModel::toggleLabel,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
             if (availableSoundLabels.isNotEmpty()) {
                 FilterSection(title = "Sound Activity", icon = Icons.Filled.GraphicEq) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableSoundLabels.forEach { label ->
-                            FilterChip(
-                                selected = label in state.selectedLabels,
-                                onClick = { viewModel.toggleLabel(label) },
-                                label = { Text(formatEventLabel(label)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableSoundLabels,
+                        isSelected = { it in state.selectedLabels },
+                        onClick = viewModel::toggleLabel,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
@@ -519,21 +467,12 @@ private fun RecordingsFilterSheet(
 
             if (availableAiTags.isNotEmpty()) {
                 FilterSection(title = "AI Tags", icon = Icons.Filled.AutoAwesome) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableAiTags.forEach { tag ->
-                            FilterChip(
-                                selected = tag in state.selectedLabels,
-                                onClick = { viewModel.toggleLabel(tag) },
-                                label = { Text(formatEventLabel(tag)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableAiTags,
+                        isSelected = { it in state.selectedLabels },
+                        onClick = viewModel::toggleLabel,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
@@ -718,16 +657,7 @@ private fun RecordingRow(
 private fun Recording.combinedDetections(): List<Detection> {
     val eventDetections = events.flatMap { it.detections }
     val confidenceDetections = labelConfidences.map { (label, confidence) -> Detection(label, confidence) }
-    return (detections + eventDetections + confidenceDetections)
-        .filter { it.label.isNotBlank() }
-        .groupBy { it.label.lowercase() }
-        .map { (_, grouped) ->
-            // Keep the most confident entry, carrying over the motion share
-            // when only another copy recorded it.
-            val best = grouped.maxBy { it.confidence }
-            best.copy(motionFraction = best.motionFraction ?: grouped.mapNotNull { it.motionFraction }.maxOrNull())
-        }
-        .sortedByDescending { it.confidence }
+    return (detections + eventDetections + confidenceDetections).mergedByLabel()
 }
 
 private fun Recording.title(): String {

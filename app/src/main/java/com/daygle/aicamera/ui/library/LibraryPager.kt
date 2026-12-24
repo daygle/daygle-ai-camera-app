@@ -49,6 +49,7 @@ class LibraryPager<T>(
     private var fetch: (suspend (String?) -> Result<Page<T>>)? = null
     private var reloadJob: Job? = null
     private var moreJob: Job? = null
+    private var headJob: Job? = null
     private var staleJob: Job? = null
     /** The last refresh failed while rows stayed visible; Retry reloads instead of paging. */
     private var reloadFailed = false
@@ -72,6 +73,7 @@ class LibraryPager<T>(
         this.fetch = fetch
         reloadJob?.cancel()
         moreJob?.cancel()
+        headJob?.cancel()
         staleJob?.cancel()
         staleJob = null
         reloadFailed = false
@@ -84,16 +86,7 @@ class LibraryPager<T>(
         )
         reloadJob = scope.launch {
             fetch(null).fold(
-                onSuccess = { page ->
-                    reloadFailed = false
-                    publish(
-                        PagerSnapshot(
-                            items = page.items.distinctBy(idOf),
-                            initialLoading = false,
-                            nextCursor = page.nextCursor,
-                        )
-                    )
-                },
+                onSuccess = ::startOver,
                 onFailure = { error ->
                     if (showRows) {
                         reloadFailed = true
@@ -158,17 +151,41 @@ class LibraryPager<T>(
     /**
      * Fetch the first page again and prepend rows not loaded yet. Only
      * meaningful for newest-first lists; failures are ignored (the next poll
-     * retries).
+     * retries). Runs alongside [loadMore], which it must not hold up.
+     *
+     * When the page shares no row with the list and more follow it, over a
+     * page of rows arrived since the last poll (e.g. overnight). Prepending
+     * would leave a gap that no cursor covers, so the list starts over from
+     * that page instead.
      */
     fun pollHead() {
         val fetch = fetch ?: return
-        if (snapshot.initialLoading || reloadJob?.isActive == true) return
-        reloadJob = scope.launch {
+        if (snapshot.initialLoading || reloadJob?.isActive == true || headJob?.isActive == true) return
+        headJob = scope.launch {
             val page = fetch(null).getOrNull() ?: return@launch
             val known = snapshot.items.mapTo(HashSet(), idOf)
             val added = page.items.filter { idOf(it) !in known }
-            if (added.isNotEmpty()) publish(snapshot.copy(items = added + snapshot.items))
+            if (added.isEmpty()) return@launch
+            if (added.size == page.items.size && page.nextCursor != null) {
+                startOver(page)
+            } else {
+                publish(snapshot.copy(items = added + snapshot.items, error = null))
+            }
         }
+    }
+
+    /** Make [page] the whole list, dropping any later page still loading for the old one. */
+    private fun startOver(page: Page<T>) {
+        moreJob?.cancel()
+        reloadFailed = false
+        autoPages = 0
+        publish(
+            PagerSnapshot(
+                items = page.items.distinctBy(idOf),
+                initialLoading = false,
+                nextCursor = page.nextCursor,
+            )
+        )
     }
 
     /**

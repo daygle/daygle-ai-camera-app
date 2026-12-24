@@ -26,15 +26,18 @@ private val SOUND_CLASS_IDS = setOf(
     "baby_crying", "doorbell", "car_alarm", "loud_bang"
 )
 
+// Labels are server identifiers, so they are lowercased with Locale.ROOT: in a
+// Turkish locale "MOTION" would otherwise become "motıon" and match nothing.
+
 /** Returns true if the label identifies a sound category. */
 fun isSoundLabel(label: String?): Boolean {
-    val normalized = label?.trim()?.lowercase(Locale.getDefault())?.replace(" ", "_") ?: return false
+    val normalized = label?.trim()?.lowercase(Locale.ROOT)?.replace(" ", "_") ?: return false
     return normalized in SOUND_CLASS_IDS || normalized.contains("sound")
 }
 
 /** Returns true if the label identifies a motion detection. */
 fun isMotionLabel(label: String?): Boolean {
-    val normalized = label?.trim()?.lowercase(Locale.getDefault())?.replace(" ", "_") ?: return false
+    val normalized = label?.trim()?.lowercase(Locale.ROOT)?.replace(" ", "_") ?: return false
     return normalized.contains("motion") || normalized.contains("movement")
 }
 
@@ -149,14 +152,14 @@ fun datePickerMillis(date: LocalDate?): Long? = date?.toEpochDay()?.let { it * M
 fun datePickerDate(millis: Long?): LocalDate? =
     millis?.let { runCatching { LocalDate.ofEpochDay(Math.floorDiv(it, MILLIS_PER_DAY)) }.getOrNull() }
 
-/** 
- * Map technical terms to user-friendly ones (e.g. 'rtsp' -> 'Object') 
+/**
+ * Map technical terms to user-friendly ones (e.g. 'rtsp' -> 'Object')
  * and ensure title-casing.
  */
 fun formatEventLabel(text: String?): String {
     if (text.isNullOrBlank()) return ""
     val normalized = text.replace('_', ' ')
-    val mapped = when (normalized.lowercase(Locale.getDefault())) {
+    val mapped = when (normalized.lowercase(Locale.ROOT)) {
         "rtsp" -> "Object"
         else -> normalized
     }

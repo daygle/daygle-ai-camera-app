@@ -17,38 +17,40 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.daygle.aicamera.MainActivity
 import com.daygle.aicamera.R
 import com.daygle.aicamera.data.NotificationConfig
 import com.daygle.aicamera.data.NotificationSettingsStore
-import com.daygle.aicamera.data.ntfyServerUrl
 import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.SettingsStore
-import com.daygle.aicamera.data.asHeaderValue
+import com.daygle.aicamera.data.ntfyServerUrl
 import com.daygle.aicamera.data.suspendRunCatching
+import com.daygle.aicamera.data.withCloudflareAccess
 import dagger.hilt.android.AndroidEntryPoint
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import javax.inject.Inject
 
 /**
  * A foreground service that keeps a live connection to the ntfy topic the
@@ -79,6 +81,9 @@ class NtfyService : Service() {
 
     /** Set when a settings re-sync cancels the stream, so it reconnects at once. */
     private val resyncRequested = AtomicBoolean(false)
+
+    /** Ends the wait before a retry early (see [requestReconnect]). */
+    private val wakeUp = Channel<Unit>(Channel.CONFLATED)
 
     /**
      * Where the last stream got to, so a reconnect can ask ntfy to replay what
@@ -117,21 +122,8 @@ class NtfyService : Service() {
             // so a redirect can't carry the secret to another origin either.
             .addNetworkInterceptor { chain ->
                 val request = chain.request()
-                // Sanitised like the API client's headers: a pasted value with
-                // a trailing newline would otherwise make OkHttp reject the
-                // header and fail every stream attempt.
-                val clientId = session.currentCfAccessClientId().asHeaderValue()
-                val clientSecret = session.currentCfAccessClientSecret().asHeaderValue()
-                if (clientId.isBlank() || clientSecret.isBlank() || !session.isServerHost(request.url.host)) {
-                    chain.proceed(request)
-                } else {
-                    chain.proceed(
-                        request.newBuilder()
-                            .header("CF-Access-Client-Id", clientId)
-                            .header("CF-Access-Client-Secret", clientSecret)
-                            .build()
-                    )
-                }
+                val connection = session.connectionFor(request.url)
+                chain.proceed(if (connection == null) request else request.withCloudflareAccess(connection))
             }
             .build()
     }
@@ -176,15 +168,23 @@ class NtfyService : Service() {
 
     private val hasNetwork: Boolean get() = !watchingNetwork || defaultNetwork.value != null
 
-    /** Drop the current stream (if any) so the loop reconnects straight away. */
+    /**
+     * Make the loop reconnect straight away, whether it is streaming or
+     * waiting to retry after a failure.
+     */
     private fun requestReconnect() {
-        val call = currentCall ?: return
         resyncRequested.set(true)
-        call.cancel()
+        wakeUp.trySend(Unit)
+        currentCall?.cancel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundStatus()
+        if (!startForegroundStatus()) {
+            // Without foreground status the system would stop the service
+            // shortly anyway. The keep-alive worker starts it again later.
+            stopSelf()
+            return START_NOT_STICKY
+        }
         // onStartCommand can fire repeatedly (app launch, the keep-alive
         // worker, a settings re-sync); only ever run one stream loop.
         if (running.compareAndSet(false, true)) {
@@ -194,8 +194,7 @@ class NtfyService : Service() {
             // new server/topic/credentials immediately instead of waiting for
             // the remote connection to time out. A plain start (keep-alive,
             // boot) leaves a healthy stream alone.
-            resyncRequested.set(true)
-            currentCall?.cancel()
+            requestReconnect()
         }
         return START_STICKY
     }
@@ -217,6 +216,8 @@ class NtfyService : Service() {
             restoreConnection()
             var backoffMs = MIN_BACKOFF_MS
             while (scope.isActive) {
+                // Everything asked for so far is covered by the read below.
+                wakeUp.tryReceive()
                 resyncRequested.set(false)
                 // A storage/Keystore failure must not escape this coroutine: an
                 // uncaught exception here would crash the whole process.
@@ -227,8 +228,7 @@ class NtfyService : Service() {
                     throw e
                 } catch (e: Exception) {
                     if (!resyncRequested.get()) Log.w(TAG, "Could not read the alert settings", e)
-                    delay(backoffMs)
-                    backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+                    backoffMs = waitToRetry(backoffMs)
                     continue
                 }
                 if (!config.isSubscribable) {
@@ -271,8 +271,7 @@ class NtfyService : Service() {
                 // The connection dropped because the device went offline: the
                 // top of the loop waits for the network, with no timer.
                 if (!hasNetwork) continue
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+                backoffMs = waitToRetry(backoffMs)
             }
         } finally {
             // The loop has finished (nothing left to subscribe to, or the scope
@@ -290,6 +289,15 @@ class NtfyService : Service() {
         }
     }
 
+    /**
+     * Wait [backoffMs] before the next attempt, or less when the settings or
+     * the network change. Returns the wait to use if that attempt fails too.
+     */
+    private suspend fun waitToRetry(backoffMs: Long): Long {
+        val woken = withTimeoutOrNull(backoffMs) { wakeUp.receive() } != null
+        return if (woken) MIN_BACKOFF_MS else (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+    }
+
     /** Open one streaming connection; returns when the server closes it. */
     private fun streamOnce(config: NotificationConfig) {
         val base = streamUrl(config)
@@ -299,7 +307,9 @@ class NtfyService : Service() {
         val url = if (since != null) base.newBuilder().addQueryParameter("since", since.toString()).build() else base
         val builder = Request.Builder().url(url).get()
         if (config.username.isNotBlank()) {
-            builder.header("Authorization", Credentials.basic(config.username, config.password))
+            // UTF-8, as ntfy reads them; OkHttp's Latin-1 default would garble
+            // any other character in the password.
+            builder.header("Authorization", Credentials.basic(config.username, config.password, Charsets.UTF_8))
         }
         val call = client.newCall(builder.build())
         currentCall = call
@@ -380,7 +390,13 @@ class NtfyService : Service() {
         }
     }
 
-    private fun startForegroundStatus() {
+    /**
+     * Show the ongoing status notification that keeps the service alive.
+     * False when the system refuses: Android 12+ doesn't let a service it
+     * restarted in the background become a foreground one, and the exception
+     * would otherwise crash the app.
+     */
+    private fun startForegroundStatus(): Boolean {
         val notification: Notification = NotificationCompat.Builder(this, STATUS_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_alert)
             .setContentTitle("Watching for camera alerts")
@@ -390,10 +406,17 @@ class NtfyService : Service() {
             .build()
         // The `specialUse` foreground-service type only exists on API 34+.
         // On older versions, start foreground without a declared type.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(STATUS_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(STATUS_ID, notification)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(STATUS_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(STATUS_ID, notification)
+            }
+            true
+        } catch (e: IllegalStateException) {
+            // ForegroundServiceStartNotAllowedException, which only exists on API 31+.
+            Log.w(TAG, "Not allowed to run in the foreground right now", e)
+            false
         }
     }
 
@@ -539,7 +562,7 @@ internal class RecentIds(private val capacity: Int) {
 
 /** Percent-encode one topic for a path segment, commas included. */
 private fun String.encodeTopic(): String =
-    java.net.URLEncoder.encode(this, "UTF-8").replace("+", "%20")
+    URLEncoder.encode(this, "UTF-8").replace("+", "%20")
 
 @Serializable
 internal data class NtfyMessage(

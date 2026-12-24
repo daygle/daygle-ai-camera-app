@@ -1,6 +1,7 @@
 package com.daygle.aicamera.data
 
 import com.daygle.aicamera.data.model.AiVerdict
+import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
 import com.daygle.aicamera.data.model.Recording
@@ -10,7 +11,7 @@ import com.daygle.aicamera.data.model.aiTags
 import com.daygle.aicamera.data.model.aiVerdict
 import com.daygle.aicamera.data.model.aiVerification
 import com.daygle.aicamera.data.model.faceIdentities
-import com.daygle.aicamera.data.model.motionFraction
+import com.daygle.aicamera.data.model.mergedByLabel
 import kotlinx.serialization.decodeFromString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -52,13 +53,26 @@ class AiInsightsTest {
     }
 
     @Test
+    fun mergedByLabelKeepsTheMostConfidentCopyAndTheMotionShare() {
+        val merged = listOf(
+            Detection("Motion", 0.5, motionFraction = 0.02),
+            Detection("person", 0.7),
+            Detection("motion", 0.9),
+            Detection("Person", 0.95),
+            Detection("  ", 1.0),
+        ).mergedByLabel()
+        assertEquals(listOf("Person", "motion"), merged.map { it.label })
+        assertEquals(0.02, merged[1].motionFraction!!, 1e-9)
+    }
+
+    @Test
     fun parsesVerdictFacesAndMotionShare() {
         assertEquals(AiVerdict.CONFIRMED, describedEvent.aiVerdict())
         val faces = describedEvent.faceIdentities()
         assertEquals(listOf("Alice"), faces.people.map { it.name })
         assertEquals("id:3", faces.people.single().key)
         assertEquals(1, faces.unknown)
-        assertEquals(0.034, describedEvent.detections.motionFraction()!!, 1e-9)
+        assertEquals(0.034, describedEvent.detections.firstNotNullOf { it.motionFraction }, 1e-9)
     }
 
     @Test

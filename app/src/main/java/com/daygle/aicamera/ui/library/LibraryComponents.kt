@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -114,6 +115,50 @@ internal fun FilterSection(
     }
 }
 
+/** The horizontally scrolling row every group of filter chips sits in. */
+@Composable
+internal fun ChipRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+/** One chip in a library filter sheet. */
+@Composable
+internal fun LibraryFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    leadingIcon: ImageVector? = null,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = leadingIcon?.let { { Icon(it, null, Modifier.size(18.dp)) } },
+        shape = RoundedCornerShape(12.dp),
+    )
+}
+
+/** A [ChipRow] with one chip per option, for the common case of a plain list. */
+@Composable
+internal fun <T> FilterChips(
+    options: Iterable<T>,
+    isSelected: (T) -> Boolean,
+    onClick: (T) -> Unit,
+    label: (T) -> String,
+) {
+    ChipRow {
+        options.forEach { option ->
+            LibraryFilterChip(label = label(option), selected = isSelected(option), onClick = { onClick(option) })
+        }
+    }
+}
+
 /**
  * The False Positives filter (single choice): hide them, or list only them.
  * Tapping the selected chip clears it. Servers without false-positive
@@ -124,22 +169,12 @@ internal fun FalsePositiveFilterChips(
     selected: FalsePositiveFilter?,
     onSelect: (FalsePositiveFilter?) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FalsePositiveFilter.entries.forEach { option ->
-            val isSelected = selected == option
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(if (isSelected) null else option) },
-                label = { Text(option.label) },
-                shape = RoundedCornerShape(12.dp),
-            )
-        }
-    }
+    FilterChips(
+        options = FalsePositiveFilter.entries,
+        isSelected = { it == selected },
+        onClick = { onSelect(it.takeIf { option -> option != selected }) },
+        label = { it.label },
+    )
 }
 
 /**
@@ -152,26 +187,17 @@ fun FaceFilterChips(
     selected: String?,
     onSelect: (String?) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val options = buildList {
-            add("any" to "Any Face")
-            if (faces.unknown > 0) add("unknown" to "Unknown (${faces.unknown})")
-            faces.people.forEach { add(it.value to "${it.name} (${it.count})") }
-        }
-        options.forEach { (value, label) ->
-            FilterChip(
-                selected = selected == value,
-                onClick = { onSelect(if (selected == value) null else value) },
-                label = { Text(label) },
-                shape = RoundedCornerShape(12.dp),
-            )
-        }
+    val options = buildList {
+        add("any" to "Any Face")
+        if (faces.unknown > 0) add("unknown" to "Unknown (${faces.unknown})")
+        faces.people.forEach { add(it.value to "${it.name} (${it.count})") }
     }
+    FilterChips(
+        options = options,
+        isSelected = { (value, _) -> value == selected },
+        onClick = { (value, _) -> onSelect(value.takeIf { it != selected }) },
+        label = { (_, label) -> label },
+    )
 }
 
 /**
