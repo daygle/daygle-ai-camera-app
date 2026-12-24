@@ -10,8 +10,8 @@ import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
 /**
- * Application-scoped container. Hilt provides the dependency graph. 
- * Coil is wired to the same authenticated [okhttp3.OkHttpClient] as the 
+ * Application-scoped container. Hilt provides the dependency graph.
+ * Coil is wired to the same authenticated [okhttp3.OkHttpClient] as the
  * API layer so snapshot requests carry the session cookie.
  */
 @HiltAndroidApp

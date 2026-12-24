@@ -20,7 +20,6 @@ updates:
       compose:
         patterns:
           - "androidx.compose.*"
-          - "com.google.android.compose.*"
       jetpack-core:
         patterns:
           - "androidx.core.*"
@@ -28,10 +27,8 @@ updates:
           - "androidx.navigation.*"
           - "androidx.work.*"
           - "androidx.datastore.*"
-      google-services:
+      hilt-and-ksp:
         patterns:
-          - "com.google.android.gms.*"
-          - "com.google.firebase.*"
           - "com.google.dagger.*"
           - "com.google.devtools.ksp*"
       kotlin:
@@ -41,7 +38,6 @@ updates:
       networking-and-images:
         patterns:
           - "com.squareup.*"
-          - "com.jakewharton.*"
           - "io.coil-kt*"
 
   # GitHub Actions: keeps actions/checkout, actions/setup-java, actions/upload-artifact, etc. up to date.

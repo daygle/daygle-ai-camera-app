@@ -1,26 +1,21 @@
 package com.daygle.aicamera.ui.player
 
-import com.daygle.aicamera.ui.library.FalsePositiveMessages
-import com.daygle.aicamera.ui.library.RecordingSaveButton
-import com.daygle.aicamera.ui.library.RecordingSaveMessages
-import com.daygle.aicamera.ui.components.FalsePositiveButton
 import android.view.LayoutInflater
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -40,7 +35,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,15 +42,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -73,19 +62,25 @@ import com.daygle.aicamera.data.model.aiTags
 import com.daygle.aicamera.data.model.aiVerification
 import com.daygle.aicamera.data.model.faceIdentities
 import com.daygle.aicamera.data.model.linkedEvents
+import com.daygle.aicamera.data.model.mergedByLabel
+import com.daygle.aicamera.ui.ForceLandscape
+import com.daygle.aicamera.ui.HideSystemBars
+import com.daygle.aicamera.ui.KeepScreenOn
 import com.daygle.aicamera.ui.LocalUse24Hour
 import com.daygle.aicamera.ui.components.AiDescriptionText
+import com.daygle.aicamera.ui.components.ErrorState
+import com.daygle.aicamera.ui.components.FalsePositiveButton
 import com.daygle.aicamera.ui.components.InsightChips
+import com.daygle.aicamera.ui.components.rememberZoomState
+import com.daygle.aicamera.ui.components.zoomGestures
+import com.daygle.aicamera.ui.components.zoomed
 import com.daygle.aicamera.ui.formatDetectionSummary
 import com.daygle.aicamera.ui.formatDuration
 import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.formatTimestamp
-import com.daygle.aicamera.ui.ForceLandscape
-import com.daygle.aicamera.ui.components.ErrorState
-import com.daygle.aicamera.ui.HideSystemBars
-
-private const val MIN_ZOOM = 1f
-private const val MAX_ZOOM = 5f
+import com.daygle.aicamera.ui.library.FalsePositiveMessages
+import com.daygle.aicamera.ui.library.RecordingSaveButton
+import com.daygle.aicamera.ui.library.RecordingSaveMessages
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,6 +99,7 @@ fun PlayerScreen(
     val saving by viewModel.recordingSave.busy.collectAsStateWithLifecycle()
     RecordingSaveMessages(viewModel.recordingSave)
     val cameraNames by viewModel.cameraNames.collectAsStateWithLifecycle()
+    val zoneNames by viewModel.zoneNames.collectAsStateWithLifecycle()
     val overlaySource by viewModel.overlay.collectAsStateWithLifecycle()
     val overlayEnabled by viewModel.overlayEnabled.collectAsStateWithLifecycle()
     val player = viewModel.player
@@ -121,6 +117,10 @@ fun PlayerScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    // Video playback doesn't count as user activity, so a long clip would
+    // otherwise run into the screen timeout. A paused one may.
+    if (isPlaybackActive(player)) KeepScreenOn()
 
     var fullscreen by rememberSaveable { mutableStateOf(false) }
 
@@ -228,7 +228,7 @@ fun PlayerScreen(
                             player = player,
                             modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
                         )
-                        ClipDetails(it, cameraNames, canMark, marking, viewModel::setFalsePositive)
+                        ClipDetails(it, zoneNames, cameraNames, canMark, marking, viewModel::setFalsePositive)
                     }
                 }
             }
@@ -243,6 +243,7 @@ fun PlayerScreen(
 @Composable
 private fun ClipDetails(
     recording: Recording,
+    zones: List<String>,
     cameraNames: Map<String, String>,
     canMarkFalsePositive: Boolean = false,
     marking: Boolean = false,
@@ -255,19 +256,9 @@ private fun ClipDetails(
     val faces = remember(recording) { recording.faceIdentities() }
     val verdict = remember(recording) { linked.firstNotNullOfOrNull { it.aiVerification() } }
     val detections = remember(recording) {
-        (recording.detections + linked.flatMap { it.detections })
-            .filter { it.label.isNotBlank() }
-            .groupBy { it.label.lowercase() }
-            .map { (_, grouped) ->
-                // Keep the most confident entry, carrying over the motion share
-                // when only another copy recorded it.
-                val best = grouped.maxBy { it.confidence }
-                best.copy(motionFraction = best.motionFraction ?: grouped.mapNotNull { it.motionFraction }.maxOrNull())
-            }
-            .sortedByDescending { it.confidence }
+        (recording.detections + linked.flatMap { it.detections }).mergedByLabel()
     }
     val alerted = remember(recording) { linked.any { it.alerted } }
-    val zones = remember(recording) { recordingZoneNames(recording) }
     val cameraName = recording.cameraId?.let { cameraNames[it] }
 
     Column(
@@ -379,30 +370,11 @@ private fun ZoomablePlayerSurface(
     modifier: Modifier = Modifier,
     overlay: @Composable () -> Unit = {},
 ) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val zoom = rememberZoomState()
 
     Box(
-        modifier = modifier
-            .onSizeChanged { containerSize = it }
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val newScale = (scale * zoom).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                    offset = if (newScale > MIN_ZOOM) {
-                        // Keep the magnified video within the container bounds.
-                        val maxX = (containerSize.width * (newScale - 1f)) / 2f
-                        val maxY = (containerSize.height * (newScale - 1f)) / 2f
-                        Offset(
-                            (offset.x + pan.x).coerceIn(-maxX, maxX),
-                            (offset.y + pan.y).coerceIn(-maxY, maxY),
-                        )
-                    } else {
-                        Offset.Zero
-                    }
-                    scale = newScale
-                }
-            },
+        // No double-tap zoom: the player's own controls handle taps.
+        modifier = modifier.zoomGestures(zoom, doubleTap = false),
         contentAlignment = Alignment.Center,
     ) {
         // The overlay shares the video's transform so boxes stay on their
@@ -410,12 +382,7 @@ private fun ZoomablePlayerSurface(
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
-                },
+                .zoomed(zoom),
         ) {
             AndroidView(
                 factory = { ctx ->

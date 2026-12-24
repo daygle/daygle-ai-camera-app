@@ -32,9 +32,9 @@ class PushSettingsSync(
  * or null when nothing changes. The on/off switch stays the device's own
  * choice. A viewer account gets no ntfy password from the server, so a
  * password entered on the device is kept only for the same ntfy endpoint and
- * account. A changed endpoint must not inherit local credentials. The user's own topic is taken from
- * the server even for a hand-entered subscription: it is never entered on the
- * device, and an older server without it clears it.
+ * account; a changed endpoint must not inherit local credentials. The user's
+ * own topic is taken from the server even for a hand-entered subscription: it
+ * is never entered on the device, and an older server without it clears it.
  *
  * An install from before following existed ([NotificationConfig.followServer]
  * null) follows the server only if its ntfy server and topic are empty or

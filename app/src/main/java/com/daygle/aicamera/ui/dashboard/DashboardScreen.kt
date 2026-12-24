@@ -3,8 +3,6 @@ package com.daygle.aicamera.ui.dashboard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,15 +31,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,18 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,15 +64,15 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.ui.ForceLandscape
+import com.daygle.aicamera.ui.HideSystemBars
+import com.daygle.aicamera.ui.KeepScreenOn
 import com.daygle.aicamera.ui.LifecycleResumeEffect
 import com.daygle.aicamera.ui.components.EmptyState
 import com.daygle.aicamera.ui.components.ErrorState
 import com.daygle.aicamera.ui.components.LoadingState
-import com.daygle.aicamera.ui.HideSystemBars
-import com.daygle.aicamera.ui.KeepScreenOn
-
-private const val MIN_ZOOM = 1f
-private const val MAX_ZOOM = 5f
+import com.daygle.aicamera.ui.components.rememberZoomState
+import com.daygle.aicamera.ui.components.zoomGestures
+import com.daygle.aicamera.ui.components.zoomed
 
 @Composable
 fun DashboardScreen(
@@ -411,45 +404,13 @@ private fun LiveVideoFrame(
     snapshotUrl: String?,
     playing: Boolean,
 ) {
-    // Digital (client-side) zoom applied to the rendered frame. State lives here
-    // so pinch/pan persists as new snapshots are swapped in.
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    // State lives here so pinch/pan persists as new snapshots are swapped in.
+    val zoom = rememberZoomState()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { containerSize = it }
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val newScale = (scale * zoom).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                    offset = if (newScale > MIN_ZOOM) {
-                        // Keep the magnified frame within the container bounds.
-                        val maxX = (containerSize.width * (newScale - 1f)) / 2f
-                        val maxY = (containerSize.height * (newScale - 1f)) / 2f
-                        Offset(
-                            (offset.x + pan.x).coerceIn(-maxX, maxX),
-                            (offset.y + pan.y).coerceIn(-maxY, maxY),
-                        )
-                    } else {
-                        Offset.Zero
-                    }
-                    scale = newScale
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        if (scale > MIN_ZOOM) {
-                            scale = MIN_ZOOM
-                            offset = Offset.Zero
-                        } else {
-                            scale = 2f
-                        }
-                    },
-                )
-            },
+            .zoomGestures(zoom),
         contentAlignment = Alignment.Center,
     ) {
         // Only advances while playing, so pausing freezes the image.
@@ -459,12 +420,7 @@ private fun LiveVideoFrame(
             crossfade = false,
             contentScale = ContentScale.Fit,
             contentDescription = "Live view",
-            modifier = Modifier.graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = offset.x
-                translationY = offset.y
-            },
+            modifier = Modifier.zoomed(zoom),
         )
     }
 }

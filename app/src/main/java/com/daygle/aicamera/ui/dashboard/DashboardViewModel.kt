@@ -7,6 +7,7 @@ import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.ui.friendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 data class CameraCard(
     val camera: Camera,
@@ -29,7 +29,6 @@ sealed interface DashboardUiState {
     data class Ready(
         val cameras: List<CameraCard>,
         val snapshotUrls: Map<String, String> = emptyMap(),
-        val refreshing: Boolean = false,
     ) : DashboardUiState
 }
 
@@ -55,12 +54,7 @@ class DashboardViewModel @Inject constructor(
     }
 
     fun load() {
-        val existing = _state.value
-        if (existing is DashboardUiState.Ready) {
-            _state.value = existing.copy(refreshing = true)
-        } else {
-            _state.value = DashboardUiState.Loading
-        }
+        _state.value = DashboardUiState.Loading
         // A newer load supersedes an in-flight one so a slow, stale response
         // can't overwrite fresher data.
         loadJob?.cancel()

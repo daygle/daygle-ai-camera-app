@@ -1,9 +1,5 @@
 package com.daygle.aicamera.ui.snapshots
 
-import com.daygle.aicamera.ui.library.FalsePositiveMessages
-import com.daygle.aicamera.ui.components.FalsePositiveButton
-import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
-import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,8 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -25,18 +21,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
@@ -61,21 +58,21 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,34 +90,38 @@ import coil3.compose.AsyncImage
 import com.daygle.aicamera.R
 import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Event
+import com.daygle.aicamera.data.model.FaceFacets
 import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.aiVerification
 import com.daygle.aicamera.data.model.faceIdentities
-import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.ui.ForceLandscape
+import com.daygle.aicamera.ui.HideSystemBars
+import com.daygle.aicamera.ui.LocalUse24Hour
 import com.daygle.aicamera.ui.components.AiDescriptionText
-import com.daygle.aicamera.ui.library.DateRangeFilterDialog
-import com.daygle.aicamera.ui.library.FaceFilterChips
-import com.daygle.aicamera.ui.library.FilterSection
-import com.daygle.aicamera.ui.library.LoadMoreEffect
-import com.daygle.aicamera.ui.library.PagingFooter
-import com.daygle.aicamera.ui.components.InsightChips
-import com.daygle.aicamera.ui.formatDetectionSummary
 import com.daygle.aicamera.ui.components.EmptyState
 import com.daygle.aicamera.ui.components.ErrorState
+import com.daygle.aicamera.ui.components.FalsePositiveButton
+import com.daygle.aicamera.ui.components.InsightChips
 import com.daygle.aicamera.ui.components.LoadingState
 import com.daygle.aicamera.ui.components.ZoomableImage
-import com.daygle.aicamera.ui.LocalUse24Hour
-import com.daygle.aicamera.ui.formatEventLabel
-import com.daygle.aicamera.ui.formatTimestamp
-import com.daygle.aicamera.ui.ForceLandscape
 import com.daygle.aicamera.ui.events.cameraDisplayName
 import com.daygle.aicamera.ui.events.dateRangeLabel
 import com.daygle.aicamera.ui.events.isMotionEvent
 import com.daygle.aicamera.ui.events.isSoundEvent
+import com.daygle.aicamera.ui.formatDetectionSummary
+import com.daygle.aicamera.ui.formatEventLabel
+import com.daygle.aicamera.ui.formatTimestamp
+import com.daygle.aicamera.ui.library.DateRangeFilterDialog
+import com.daygle.aicamera.ui.library.FaceFilterChips
+import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
+import com.daygle.aicamera.ui.library.FalsePositiveMessages
+import com.daygle.aicamera.ui.library.FilterChips
+import com.daygle.aicamera.ui.library.FilterSection
+import com.daygle.aicamera.ui.library.LoadMoreEffect
+import com.daygle.aicamera.ui.library.PagingFooter
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
-import com.daygle.aicamera.ui.HideSystemBars
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -401,21 +402,12 @@ private fun SnapshotsFilterSheet(
             }
 
             FilterSection(title = "Sort By", icon = Icons.AutoMirrored.Filled.Sort) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SnapshotsSortOrder.entries.forEach { sort ->
-                        FilterChip(
-                            selected = state.sortOrder == sort,
-                            onClick = { viewModel.setSortOrder(sort) },
-                            label = { Text(sort.label) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                }
+                FilterChips(
+                    options = SnapshotsSortOrder.entries,
+                    isSelected = { state.sortOrder == it },
+                    onClick = viewModel::setSortOrder,
+                    label = { it.label },
+                )
             }
 
             // Hide what the server's AI check or a user marked as false
@@ -425,21 +417,12 @@ private fun SnapshotsFilterSheet(
             }
 
             FilterSection(title = "Detection Type", icon = Icons.Filled.History) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    availableModes.forEach { mode ->
-                        FilterChip(
-                            selected = mode in state.selectedModes,
-                            onClick = { viewModel.toggleMode(mode) },
-                            label = { Text(mode) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                }
+                FilterChips(
+                    options = availableModes,
+                    isSelected = { it in state.selectedModes },
+                    onClick = viewModel::toggleMode,
+                    label = { it },
+                )
             }
 
             FilterSection(title = "Time Period", icon = Icons.Filled.CalendarMonth) {
@@ -453,81 +436,45 @@ private fun SnapshotsFilterSheet(
 
             if (availableTriggerTypes.isNotEmpty()) {
                 FilterSection(title = "Specific Trigger", icon = Icons.Filled.History) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableTriggerTypes.forEach { type ->
-                            FilterChip(
-                                selected = type in state.selectedTriggerTypes,
-                                onClick = { viewModel.toggleTriggerType(type) },
-                                label = { Text(formatEventLabel(type)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableTriggerTypes,
+                        isSelected = { it in state.selectedTriggerTypes },
+                        onClick = viewModel::toggleTriggerType,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
             if (availableSources.isNotEmpty()) {
                 FilterSection(title = "Cameras", icon = Icons.Filled.Videocam) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableSources.forEach { source ->
-                            FilterChip(
-                                selected = source in state.selectedCameras,
-                                onClick = { viewModel.toggleCamera(source) },
-                                label = { Text(cameraMap[source] ?: formatEventLabel(source)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableSources,
+                        isSelected = { it in state.selectedCameras },
+                        onClick = viewModel::toggleCamera,
+                        label = { cameraMap[it] ?: formatEventLabel(it) },
+                    )
                 }
             }
 
             if (availableObjectLabels.isNotEmpty()) {
                 FilterSection(title = "Object Detections", icon = Icons.Filled.FilterList) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableObjectLabels.forEach { label ->
-                            FilterChip(
-                                selected = label in state.selectedLabels,
-                                onClick = { viewModel.toggleLabel(label) },
-                                label = { Text(formatEventLabel(label)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableObjectLabels,
+                        isSelected = { it in state.selectedLabels },
+                        onClick = viewModel::toggleLabel,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
             if (availableSoundLabels.isNotEmpty()) {
                 FilterSection(title = "Sound Detections", icon = Icons.Filled.GraphicEq) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableSoundLabels.forEach { label ->
-                            FilterChip(
-                                selected = label in state.selectedLabels,
-                                onClick = { viewModel.toggleLabel(label) },
-                                label = { Text(formatEventLabel(label)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableSoundLabels,
+                        isSelected = { it in state.selectedLabels },
+                        onClick = viewModel::toggleLabel,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 
@@ -539,21 +486,12 @@ private fun SnapshotsFilterSheet(
 
             if (availableAiTags.isNotEmpty()) {
                 FilterSection(title = "AI Tags", icon = Icons.Filled.AutoAwesome) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableAiTags.forEach { tag ->
-                            FilterChip(
-                                selected = tag in state.selectedLabels,
-                                onClick = { viewModel.toggleLabel(tag) },
-                                label = { Text(formatEventLabel(tag)) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    FilterChips(
+                        options = availableAiTags,
+                        isSelected = { it in state.selectedLabels },
+                        onClick = viewModel::toggleLabel,
+                        label = ::formatEventLabel,
+                    )
                 }
             }
 

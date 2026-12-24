@@ -1,8 +1,10 @@
 package com.daygle.aicamera.data
 
 import android.content.Context
-import androidx.core.content.edit
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import java.nio.ByteBuffer
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -29,6 +31,11 @@ internal class SecretStore(context: Context) {
         }
     }
 
+    /** [write] a value, or [remove] the key when it is blank. */
+    fun writeOrRemove(key: String, value: String) {
+        if (value.isBlank()) remove(key) else write(key, value)
+    }
+
     fun remove(key: String) {
         preferences.edit(commit = true) {
             remove(key)
@@ -52,8 +59,7 @@ internal class SecretStore(context: Context) {
         val buffer = ByteBuffer.wrap(payload)
         val ivSize = buffer.int
         // Sanity bound: our writes are always a 12-byte GCM IV. A corrupted
-        // length prefix must fail fast and cleanly, not attempt a huge array
-        // allocation (an OutOfMemoryError, which runCatching cannot catch).
+        // length prefix must fail fast, not attempt a huge array allocation.
         if (ivSize !in 12..255) return null
         val iv = ByteArray(ivSize).also { buffer.get(it) }
         val encrypted = ByteArray(buffer.remaining()).also { buffer.get(it) }
@@ -62,15 +68,8 @@ internal class SecretStore(context: Context) {
         String(cipher.doFinal(encrypted), Charsets.UTF_8)
     }.getOrNull()
 
-    /**
-     * Loading the Keystore is a binder round-trip; every secret read/write
-     * needs the key, so resolve it once and reuse it.
-     */
-    @Volatile
-    private var cachedKey: SecretKey? = null
-
     private fun secretKey(): SecretKey =
-        cachedKey ?: synchronized(this) {
+        cachedKey ?: synchronized(keyLock) {
             cachedKey ?: loadOrCreateKey().also { cachedKey = it }
         }
 
@@ -79,16 +78,31 @@ internal class SecretStore(context: Context) {
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
             init(
-                android.security.keystore.KeyGenParameterSpec.Builder(
+                KeyGenParameterSpec.Builder(
                     KEY_ALIAS,
-                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
-                        android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
                 )
-                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setUserAuthenticationRequired(false)
                     .build(),
             )
         }.generateKey()
+    }
+
+    private companion object {
+        /**
+         * Process-wide, because every store shares [KEY_ALIAS]: two instances
+         * creating the key at the same time would replace each other's, and
+         * whatever the first one encrypted could never be read again.
+         */
+        private val keyLock = Any()
+
+        /**
+         * Loading the Keystore is a binder round-trip; every secret read/write
+         * needs the key, so resolve it once and reuse it.
+         */
+        @Volatile
+        private var cachedKey: SecretKey? = null
     }
 }

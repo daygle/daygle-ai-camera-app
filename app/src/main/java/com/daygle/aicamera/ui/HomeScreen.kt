@@ -13,13 +13,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +34,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daygle.aicamera.ui.dashboard.DashboardScreen
 import com.daygle.aicamera.ui.events.EventsScreen
 import com.daygle.aicamera.ui.recordings.RecordingsScreen
+import com.daygle.aicamera.ui.settings.SettingsScreen
 import com.daygle.aicamera.ui.snapshots.SnapshotsScreen
+import com.daygle.aicamera.ui.timeline.TimelineScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,13 +57,13 @@ fun HomeScreen(
     val navItems by viewModel.navItems.collectAsStateWithLifecycle()
     // rememberSaveable so the tab survives navigating to the player and back
     var selectedTab by rememberSaveable { mutableStateOf<HomeTab?>(null) }
-    
+
     // Ensure selectedTab is valid for the current navItems
     val effectiveSelectedTab = selectedTab?.takeIf { it in navItems } ?: navItems.firstOrNull()
-    
+
     var isDashboardFullscreen by remember { mutableStateOf(false) }
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         viewModel.syncPush()
     }
 
@@ -95,13 +98,13 @@ fun HomeScreen(
         val contentModifier = Modifier
             .fillMaxSize()
             .padding(padding)
-        
+
         when (effectiveSelectedTab) {
             HomeTab.Cameras -> DashboardScreen(
                 modifier = contentModifier,
                 onFullscreenChanged = { isDashboardFullscreen = it },
             )
-            HomeTab.Timeline -> com.daygle.aicamera.ui.timeline.TimelineScreen(
+            HomeTab.Timeline -> TimelineScreen(
                 onOpenRecording = onOpenRecording,
                 modifier = contentModifier,
             )
@@ -113,7 +116,7 @@ fun HomeScreen(
                 onOpenRecording = onOpenRecording,
                 modifier = contentModifier,
             )
-            HomeTab.Settings -> com.daygle.aicamera.ui.settings.SettingsScreen(
+            HomeTab.Settings -> SettingsScreen(
                 onSignOut = onSignOut,
                 onOpenGeneral = onOpenGeneralSettings,
                 onOpenNavigation = onOpenNavigationSettings,

@@ -107,9 +107,14 @@ class SettingsStore(private val context: Context) {
 
     suspend fun save(connection: Connection): Unit = withContext(Dispatchers.IO) {
         // Write encrypted copies first. If Keystore access fails, retain the
-        // legacy values rather than losing the user's saved connection.
+        // legacy values rather than losing the user's saved connection. All of
+        // them come before the edit below, which is what makes [connection]
+        // emit: a reader must not see the new address with the old secrets.
         secrets.write(USERNAME_SECRET_KEY, connection.username)
         secrets.write(PASSWORD_SECRET_KEY, connection.password)
+        secrets.writeOrRemove(CF_ACCESS_CLIENT_ID_KEY, connection.cfAccessClientId)
+        secrets.writeOrRemove(CF_ACCESS_CLIENT_SECRET_KEY, connection.cfAccessClientSecret)
+        secrets.writeOrRemove(CUSTOM_HEADER_VALUE_KEY, connection.customHeaderValue)
         context.dataStore.edit { prefs ->
             prefs[Keys.BASE_URL] = connection.baseUrl
             prefs[Keys.CUSTOM_HEADER_NAME] = connection.customHeaderName.trim()
@@ -117,21 +122,6 @@ class SettingsStore(private val context: Context) {
             // values only after the encrypted copies have been written.
             prefs.remove(Keys.USERNAME)
             prefs.remove(Keys.PASSWORD)
-        }
-        if (connection.cfAccessClientId.isBlank()) {
-            secrets.remove(CF_ACCESS_CLIENT_ID_KEY)
-        } else {
-            secrets.write(CF_ACCESS_CLIENT_ID_KEY, connection.cfAccessClientId)
-        }
-        if (connection.cfAccessClientSecret.isBlank()) {
-            secrets.remove(CF_ACCESS_CLIENT_SECRET_KEY)
-        } else {
-            secrets.write(CF_ACCESS_CLIENT_SECRET_KEY, connection.cfAccessClientSecret)
-        }
-        if (connection.customHeaderValue.isBlank()) {
-            secrets.remove(CUSTOM_HEADER_VALUE_KEY)
-        } else {
-            secrets.write(CUSTOM_HEADER_VALUE_KEY, connection.customHeaderValue)
         }
     }
 

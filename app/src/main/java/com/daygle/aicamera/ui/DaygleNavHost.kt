@@ -15,11 +15,18 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.daygle.aicamera.ui.alerts.AlertsScreen
 import com.daygle.aicamera.ui.components.LoadingState
 import com.daygle.aicamera.ui.connect.ConnectScreen
+import com.daygle.aicamera.ui.insights.AiInsightsScreen
 import com.daygle.aicamera.ui.notifications.NotificationsScreen
 import com.daygle.aicamera.ui.onboarding.OnboardingScreen
 import com.daygle.aicamera.ui.player.PlayerScreen
+import com.daygle.aicamera.ui.settings.AboutScreen
+import com.daygle.aicamera.ui.settings.GeneralSettingsScreen
+import com.daygle.aicamera.ui.settings.NavigationSettingsScreen
+import com.daygle.aicamera.ui.settings.ServerDetailsScreen
+import com.daygle.aicamera.ui.settings.ServerSettingsScreen
 import com.daygle.aicamera.ui.snapshots.SnapshotScreen
 import com.daygle.aicamera.ui.stats.ServerStatsScreen
 import kotlinx.coroutines.flow.StateFlow
@@ -110,28 +117,28 @@ fun DaygleNavHost(
                         )
                     }
                     composable(Routes.GENERAL_SETTINGS) {
-                        com.daygle.aicamera.ui.settings.GeneralSettingsScreen(
+                        GeneralSettingsScreen(
                             onBack = { navController.popBackStack() },
                         )
                     }
                     composable(Routes.NAVIGATION_SETTINGS) {
-                        com.daygle.aicamera.ui.settings.NavigationSettingsScreen(
+                        NavigationSettingsScreen(
                             onBack = { navController.popBackStack() },
                         )
                     }
                     composable(Routes.ABOUT) {
-                        com.daygle.aicamera.ui.settings.AboutScreen(
+                        AboutScreen(
                             onBack = { navController.popBackStack() },
                         )
                     }
                     composable(Routes.SERVER_DETAILS) {
-                        com.daygle.aicamera.ui.settings.ServerDetailsScreen(
+                        ServerDetailsScreen(
                             onBack = { navController.popBackStack() },
                             onSignOut = signOut,
                         )
                     }
                     composable(Routes.SERVER_SETTINGS) {
-                        com.daygle.aicamera.ui.settings.ServerSettingsScreen(onBack = { navController.popBackStack() })
+                        ServerSettingsScreen(onBack = { navController.popBackStack() })
                     }
                     composable(Routes.SERVER_STATS) {
                         ServerStatsScreen(onBack = { navController.popBackStack() })
@@ -140,10 +147,10 @@ fun DaygleNavHost(
                         NotificationsScreen(onBack = { navController.popBackStack() })
                     }
                     composable(Routes.ALERTS) {
-                        com.daygle.aicamera.ui.alerts.AlertsScreen(onBack = { navController.popBackStack() })
+                        AlertsScreen(onBack = { navController.popBackStack() })
                     }
                     composable(Routes.AI_INSIGHTS) {
-                        com.daygle.aicamera.ui.insights.AiInsightsScreen(onBack = { navController.popBackStack() })
+                        AiInsightsScreen(onBack = { navController.popBackStack() })
                     }
                     composable(
                         route = Routes.PLAYER,

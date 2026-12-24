@@ -5,12 +5,25 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
 class FormatTest {
+
+    @Test
+    fun labelsAreClassifiedAlikeInATurkishLocale() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertTrue(isMotionLabel("MOTION"))
+            assertTrue(isSoundLabel("BABY CRYING"))
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
 
     @Test
     fun parseTimestamp_acceptsOffsetAndNaiveForms() {

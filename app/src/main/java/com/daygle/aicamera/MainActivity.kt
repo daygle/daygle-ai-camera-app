@@ -22,7 +22,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        consumeSnapshotIntent(intent)
+        // Only on a fresh start. After the system kills and restores the app it
+        // hands back the original intent, event id included, which would open
+        // an alert the user has already seen.
+        if (savedInstanceState == null) consumeSnapshotIntent(intent)
         enableEdgeToEdge()
         setContent {
             DaygleTheme {
@@ -40,14 +43,12 @@ class MainActivity : ComponentActivity() {
         consumeSnapshotIntent(intent)
     }
 
-    /** Read (and clear) the event id carried by a push-alert tap. */
+    /** Read the event id carried by a push-alert tap. */
     private fun consumeSnapshotIntent(intent: Intent?) {
-        val eventId = intent?.getIntExtra(NtfyService.EXTRA_EVENT_ID, -1) ?: -1
-        if (eventId > 0) {
-            // Clear so activity recreation (rotation/process restore) doesn't
-            // re-open the same snapshot.
-            intent?.removeExtra(NtfyService.EXTRA_EVENT_ID)
-            _snapshotEventId.value = eventId
-        }
+        if (intent == null) return
+        // Reopened from Recents: the task's original intent again, not a new tap.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val eventId = intent.getIntExtra(NtfyService.EXTRA_EVENT_ID, -1)
+        if (eventId > 0) _snapshotEventId.value = eventId
     }
 }

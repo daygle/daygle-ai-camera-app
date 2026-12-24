@@ -149,6 +149,49 @@ class LibraryPagerTest {
     }
 
     @Test
+    fun pollHeadStartsOverWhenMoreThanAPageArrived() {
+        val pager = pager()
+        var newest = 100
+        pager.reload({ cursor ->
+            val start = cursor?.toInt() ?: newest
+            Result.success(Page((start downTo start - 2).toList(), nextCursor = (start - 3).toString()))
+        })
+        newest = 110
+        pager.pollHead()
+        assertEquals(listOf(110, 109, 108), pager.snapshot.items)
+
+        // Paging on from there reaches the rows a prepend would have skipped.
+        repeat(3) { pager.loadMore() }
+        assertEquals((110 downTo 99).toList(), pager.snapshot.items)
+    }
+
+    @Test
+    fun pollHeadFillsAnEmptyListAndKeepsItsCursor() {
+        val pager = pager()
+        var page = Page<Int>(emptyList())
+        pager.reload({ Result.success(page) })
+        page = Page(listOf(3, 2, 1), nextCursor = "0")
+        pager.pollHead()
+        assertEquals(listOf(3, 2, 1), pager.snapshot.items)
+        assertTrue(pager.snapshot.hasMore)
+    }
+
+    @Test
+    fun loadMoreWorksWhileAHeadPollIsInFlight() {
+        val pager = pager()
+        val slowHead = CompletableDeferred<Result<Page<Int>>>()
+        var polling = false
+        pager.reload({ cursor -> if (polling && cursor == null) slowHead.await() else pages(cursor) })
+        polling = true
+        pager.pollHead()
+        pager.loadMore()
+        assertEquals((100 downTo 95).toList(), pager.snapshot.items)
+
+        slowHead.complete(Result.success(Page(listOf(101, 100, 99), nextCursor = "98")))
+        assertEquals((101 downTo 95).toList(), pager.snapshot.items)
+    }
+
+    @Test
     fun dayBoundsAreSentAsUtc() {
         val sydney = ZoneId.of("Australia/Sydney") // UTC+11 after the October DST change
         val day = LocalDate.of(2026, 10, 5)

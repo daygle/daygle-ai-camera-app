@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
 import java.io.File
+import java.io.IOException
 
 class FileDownloader(
     private val context: Context,
@@ -83,10 +84,19 @@ class FileDownloader(
     private fun saveToAppStorage(body: ResponseBody, fileName: String, mimeType: String) {
         val dir = context.getExternalFilesDir(mediaFolder(mimeType)) ?: context.filesDir
         val target = File(dir, fileName)
-        target.outputStream().use { output ->
-            body.byteStream().use { input ->
-                input.copyTo(output)
+        // Written under a temporary name, so a download that fails halfway
+        // neither leaves a broken file behind nor damages an earlier copy.
+        val partial = File(dir, "$fileName.part")
+        try {
+            partial.outputStream().use { output ->
+                body.byteStream().use { input ->
+                    input.copyTo(output)
+                }
             }
+            if (!partial.renameTo(target)) throw IOException("Could not save $fileName")
+        } catch (e: IOException) {
+            partial.delete()
+            throw e
         }
         // Register with MediaStore so the file appears in gallery apps.
         MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mimeType), null)

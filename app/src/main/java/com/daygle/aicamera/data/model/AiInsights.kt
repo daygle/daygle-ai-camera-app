@@ -1,5 +1,6 @@
 package com.daygle.aicamera.data.model
 
+import java.util.Locale
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -9,7 +10,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import java.util.Locale
 
 /**
  * What the server's local vision model wrote about an event
@@ -161,19 +161,24 @@ fun Event.faceIdentities(): FaceIdentities {
     return FaceIdentities(people, unknown)
 }
 
-/**
- * Largest share (0-1) of a zone's pixels that changed among this list's motion
- * detections, or null when none recorded one (objects, and motion saved before
- * the server kept the share).
- */
-fun List<Detection>.motionFraction(): Double? =
-    filter { it.label.trim().equals("motion", ignoreCase = true) }
-        .mapNotNull { it.motionFraction }
-        .maxOrNull()
-
 /** Every event linked to a recording: its trigger plus the clip's members, deduplicated. */
 fun Recording.linkedEvents(): List<Event> =
     (listOfNotNull(event) + events).distinctBy { it.id }
+
+/**
+ * One entry per label (ignoring case), most confident first. Each keeps its
+ * most confident copy, carrying over the motion share when only another copy
+ * recorded it. A clip and its events report the same detections, so combining
+ * them needs this.
+ */
+fun List<Detection>.mergedByLabel(): List<Detection> =
+    filter { it.label.isNotBlank() }
+        .groupBy { it.label.lowercase(Locale.ROOT) }
+        .map { (_, copies) ->
+            val best = copies.maxBy { it.confidence }
+            best.copy(motionFraction = best.motionFraction ?: copies.mapNotNull { it.motionFraction }.maxOrNull())
+        }
+        .sortedByDescending { it.confidence }
 
 /** The first AI write-up among the recording's linked events. */
 fun Recording.aiDescription(): AiDescription? =

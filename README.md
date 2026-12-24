@@ -5,7 +5,7 @@
 
 A modern, native Android client for your self-hosted [Daygle AI Camera](https://github.com/daygle/daygle-ai-camera) server. View live feeds, browse detection events, and play back recordings with high-performance native tools.
 
-The app is a **dedicated viewer** - while camera management and AI rules stay in your server's web dashboard, this client provides a fluid, mobile-first experience for monitoring your home or business.
+The app is first of all a **viewer**: a fluid, mobile-first way to monitor your home or business. Administrators can also change alert recipients, apply AI Insights and edit common server settings from it; cameras, zones and AI rules are set up in your server's web dashboard.
 
 ---
 
@@ -134,12 +134,12 @@ Release builds are minified with R8. The `.aab` embeds both the R8 deobfuscation
 
 | Layer | Technology |
 | --- | --- |
-| **Language** | Kotlin 2.4.21 (JDK 21) |
+| **Language** | Kotlin 2.5.0 (JDK 21) |
 | **UI Framework** | Jetpack Compose (Material 3) |
-| **Build System** | Gradle 9.9.3 with AGP 9.5.3 |
+| **Build System** | Gradle 9.9.4 with AGP 9.5.3 |
 | **Networking** | OkHttp 5.5.1, Retrofit 3.0, Kotlinx Serialization |
-| **Dependency Injection** | Hilt 2.60.1 (KSP) |
-| **Image / Video** | Coil 3.6.3, Media3 / ExoPlayer 1.11.1 |
+| **Dependency Injection** | Hilt 2.61 (KSP) |
+| **Image / Video** | Coil 3.7.0, Media3 / ExoPlayer 1.11.2 |
 | **Architecture** | MVVM / MVI with DataStore persistence |
 
 ---
@@ -153,6 +153,7 @@ app/src/main/java/com/daygle/aicamera/
 │   ├── CameraRepository.kt      # Unified domain access
 │   ├── SessionManager.kt        # Auth & API state orchestration
 │   ├── Interceptors.kt          # Auth, Cloudflare & Custom Header logic
+│   ├── DaygleApi.kt             # Server endpoints (Retrofit)
 │   ├── NetworkExtensions.kt     # Safe Coroutine execution & error mapping
 │   ├── SettingsStore.kt         # Secure credential & URL persistence
 │   ├── SecretStore.kt           # Android Keystore AES-GCM secret storage
@@ -169,11 +170,16 @@ app/src/main/java/com/daygle/aicamera/
 └── ui/
     ├── DaygleNavHost.kt         # Route definition & auth gating
     ├── ErrorUtils.kt            # Centralized UI error reporting
+    ├── alerts/                  # Alert recipients (admins)
     ├── components/              # Shared Compose building blocks
+    ├── connect/                 # Sign-in & connection details
     ├── dashboard/               # Live camera grid & full-screen live view
     ├── events/                  # Filterable detection log & alert cards
+    ├── insights/                # AI Insights (admins)
     ├── library/                 # Cursor paging & shared filter widgets
     ├── notifications/           # Push alert setup
+    ├── onboarding/              # First-launch introduction
+    ├── permissions/             # Notification & battery permissions
     ├── player/                  # Native video playback with pinch-to-zoom
     ├── recordings/              # Historical clip management
     ├── snapshots/               # Snapshot library & viewer

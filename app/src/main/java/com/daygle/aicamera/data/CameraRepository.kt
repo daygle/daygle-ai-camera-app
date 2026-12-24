@@ -25,8 +25,10 @@ import com.daygle.aicamera.data.model.ServerResources
 import com.daygle.aicamera.data.model.StorageStatus
 import com.daygle.aicamera.data.model.SystemSettings
 import com.daygle.aicamera.data.model.TimelineResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -79,24 +82,40 @@ class CameraRepository(
     /** Verify connection details and persist them only after a successful login. */
     suspend fun connect(connection: Connection): LoginResult {
         session.update(connection)
-        val result = session.login()
+        val result = try {
+            session.login()
+        } catch (e: CancellationException) {
+            // The user left the screen while signing in: nothing was saved, so
+            // don't leave the session on the unsaved server either.
+            withContext(NonCancellable) { restoreSavedSession(connection) }
+            throw e
+        }
         if (result is LoginResult.Success) {
             // A storage/Keystore failure must not crash a successful sign-in;
-            // the session still works for this launch.
-            suspendRunCatching { settings.save(connection) }
-                .onFailure { Log.w(TAG, "Could not save the connection", it) }
+            // the session still works for this launch. Not cancellable, so the
+            // saved connection is never left half written.
+            withContext(NonCancellable) {
+                suspendRunCatching { settings.save(connection) }
+                    .onFailure { Log.w(TAG, "Could not save the connection", it) }
+            }
             // A different server or account: forget the old role first.
             _account.value = null
             refreshAccount()
         } else {
-            // The attempt pointed the live session at the server that just
-            // rejected it. Put the saved connection back so the rest of the
-            // app keeps using the server it was working with; a failed save
-            // must not silently switch the app to a bad address.
-            val persisted = suspendRunCatching { settings.current() }.getOrNull()
-            if (persisted != null && persisted != connection) session.update(persisted)
+            restoreSavedSession(connection)
         }
         return result
+    }
+
+    /**
+     * A sign-in [attempt] that did not complete pointed the live session at
+     * its server. Put the saved connection back so the rest of the app keeps
+     * using the server it was working with instead of silently switching to an
+     * address that was never saved.
+     */
+    private suspend fun restoreSavedSession(attempt: Connection) {
+        val saved = suspendRunCatching { settings.current() }.getOrNull() ?: return
+        if (saved != attempt) session.update(saved)
     }
 
     /**
@@ -114,7 +133,9 @@ class CameraRepository(
      * are ignored: screens recover via the usual lazy re-auth path.
      */
     suspend fun restore(): Boolean {
-        settings.migrateLegacyCredentials()
+        // Best effort: until it succeeds, the settings still read the legacy values.
+        suspendRunCatching { settings.migrateLegacyCredentials() }
+            .onFailure { Log.w(TAG, "Could not migrate the saved credentials", it) }
         val connection = settings.current()
         session.update(connection)
         if (connection.isConfigured) {
@@ -132,8 +153,11 @@ class CameraRepository(
         // expires. Best effort - signing out must work offline.
         session.logout()
         _account.value = null
-        settings.clear()
-        session.update(Connection())
+        try {
+            settings.clear()
+        } finally {
+            session.update(Connection())
+        }
     }
 
     /** The persisted connection, so the connect screen can pre-fill it. */
@@ -266,8 +290,8 @@ class CameraRepository(
     val recordingSavedChanges = _recordingSavedChanges.asSharedFlow()
 
     suspend fun setRecordingSaved(recordingId: Int, saved: Boolean): Result<Boolean> =
-        suspendRunCatching {
-            val result = session.api.setRecordingSaved(recordingId, RecordingSavedRequest(saved))
+        withCsrf { csrf, origin ->
+            val result = session.api.setRecordingSaved(csrf, origin, recordingId, RecordingSavedRequest(saved))
             _recordingSavedChanges.emit(RecordingSavedChange(recordingId, result.isSaved))
             result.isSaved
         }
@@ -321,33 +345,27 @@ class CameraRepository(
         cameras: JsonArray?,
         faceRules: JsonArray?,
         cameraOffline: JsonObject? = null,
-    ): Result<Unit> = suspendRunCatching {
-        val csrfToken = session.api.me().csrfToken.orEmpty()
-        val origin = checkNotNull(session.currentBaseUrl) { "Not connected to a server." }
-        if (cameras != null) session.api.saveCamerasConfig(csrfToken, origin, JsonObject(mapOf("cameras" to cameras)))
-        if (faceRules != null) session.api.saveFaceRules(csrfToken, origin, JsonObject(mapOf("rules" to faceRules)))
-        if (cameraOffline != null) session.api.saveCameraOfflineSettings(csrfToken, origin, cameraOffline)
+    ): Result<Unit> = withCsrf { csrf, origin ->
+        if (cameras != null) session.api.saveCamerasConfig(csrf, origin, JsonObject(mapOf("cameras" to cameras)))
+        if (faceRules != null) session.api.saveFaceRules(csrf, origin, JsonObject(mapOf("rules" to faceRules)))
+        if (cameraOffline != null) session.api.saveCameraOfflineSettings(csrf, origin, cameraOffline)
     }
 
     /**
      * Ask the server to push a test notification to [recipients] (`user:<id>`
      * references; empty means the shared topic). Returns the topics it went to.
      */
-    suspend fun sendPushTest(recipients: List<String>): Result<List<String>> = suspendRunCatching {
-        val csrfToken = session.api.me().csrfToken.orEmpty()
-        val origin = checkNotNull(session.currentBaseUrl) { "Not connected to a server." }
-        session.api.pushTest(csrfToken, origin, PushTestRequest(recipients)).topics
+    suspend fun sendPushTest(recipients: List<String>): Result<List<String>> = withCsrf { csrf, origin ->
+        session.api.pushTest(csrf, origin, PushTestRequest(recipients)).topics
     }
 
     /**
-     * Admins only: mark an event (or the snapshot it saved) a false positive
+     * Mark an event (or the snapshot it saved) a false positive
      * ([falsePositive] true) or a real detection (false), then re-read it so
      * the caller shows what the server stored.
      */
-    suspend fun markEventFalsePositive(eventId: Int, falsePositive: Boolean): Result<Event> = suspendRunCatching {
-        val csrfToken = session.api.me().csrfToken.orEmpty()
-        val origin = checkNotNull(session.currentBaseUrl) { "Not connected to a server." }
-        session.api.markEventFalsePositive(csrfToken, origin, eventId, falsePositiveBody(falsePositive))
+    suspend fun markEventFalsePositive(eventId: Int, falsePositive: Boolean): Result<Event> = withCsrf { csrf, origin ->
+        session.api.markEventFalsePositive(csrf, origin, eventId, falsePositiveBody(falsePositive))
         session.api.event(eventId)
     }
 
@@ -357,35 +375,34 @@ class CameraRepository(
     /** Admin only: raise a minimum confidence as suggested. */
     suspend fun applyConfidenceSuggestion(item: ConfidenceSuggestion): Result<Unit> = withCsrf { csrf, origin ->
         session.api.applyConfidenceSuggestion(csrf, origin, ApplyConfidenceRequest(item.cameraId, item.label, item.minConfidence))
-    }
+    }.map { }
 
     /** Admin only: ignore the suggested spot. */
     suspend fun applyIgnoreArea(item: IgnoreAreaSuggestion): Result<Unit> = withCsrf { csrf, origin ->
         session.api.applyIgnoreArea(csrf, origin, IgnoreAreaRequest(item.cameraId, item.label, item.area))
-    }
+    }.map { }
 
     /** Admin only: stop ignoring a spot. */
     suspend fun removeIgnoreArea(item: IgnoredArea): Result<Unit> = withCsrf { csrf, origin ->
         session.api.removeIgnoreArea(csrf, origin, RemoveIgnoreAreaRequest(item.cameraId, item.zoneId, item.index))
-    }
-
-    /** Runs an admin write with the session's CSRF token and origin; the reply body is not needed. */
-    private suspend fun withCsrf(block: suspend (String, String) -> JsonObject): Result<Unit> = suspendRunCatching {
-        val csrfToken = session.api.me().csrfToken.orEmpty()
-        val origin = checkNotNull(session.currentBaseUrl) { "Not connected to a server." }
-        block(csrfToken, origin)
     }.map { }
 
+    /** Runs a write with the CSRF token and `Origin` header value the server requires. */
+    private suspend fun <T> withCsrf(block: suspend (csrfToken: String, origin: String) -> T): Result<T> =
+        suspendRunCatching {
+            val csrfToken = session.api.me().csrfToken.orEmpty()
+            val origin = checkNotNull(session.currentOrigin) { "Not connected to a server." }
+            block(csrfToken, origin)
+        }
+
     /**
-     * Admins only: apply one decision to every event in a recording, then
+     * Apply one decision to every event in a recording, then
      * re-read the recording (its false-positive status is worked out by the
      * server from those events).
      */
     suspend fun markRecordingFalsePositive(recordingId: Int, falsePositive: Boolean): Result<Recording> =
-        suspendRunCatching {
-            val csrfToken = session.api.me().csrfToken.orEmpty()
-            val origin = checkNotNull(session.currentBaseUrl) { "Not connected to a server." }
-            session.api.markRecordingFalsePositive(csrfToken, origin, recordingId, falsePositiveBody(falsePositive))
+        withCsrf { csrf, origin ->
+            session.api.markRecordingFalsePositive(csrf, origin, recordingId, falsePositiveBody(falsePositive))
             session.api.recording(recordingId)
         }
 
@@ -401,9 +418,7 @@ class CameraRepository(
     }
 
     /** Return the response so detector reload failures are not mistaken for a successful activation. */
-    suspend fun updateServerSettings(group: ServerSettingsGroup, values: JsonObject): Result<JsonObject> = suspendRunCatching {
-        val csrf = session.api.me().csrfToken.orEmpty()
-        val origin = checkNotNull(session.currentBaseUrl) { "Not connected to a server." }
+    suspend fun updateServerSettings(group: ServerSettingsGroup, values: JsonObject): Result<JsonObject> = withCsrf { csrf, origin ->
         when (group) {
             ServerSettingsGroup.RECORDING -> session.api.saveRecordingSettings(csrf, origin, values)
             ServerSettingsGroup.LIVE -> session.api.saveLiveSettings(csrf, origin, values)
