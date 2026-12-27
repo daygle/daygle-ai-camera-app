@@ -47,3 +47,21 @@ keystore.properties
 /keystore/
 *.keystore
 *.jks
+
+# Secrets and signing keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Build and test output
+.cxx/
+captures/
+
+# Editor, system and log files
+.vscode/
+*.swp
+*.log
