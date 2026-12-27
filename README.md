@@ -1,7 +1,7 @@
 # Daygle AI Camera - Android Application
 
 [![Android CI](https://github.com/daygle/daygle-ai-camera-app/actions/workflows/ci.yml/badge.svg)](https://github.com/daygle/daygle-ai-camera-app/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/daygle/daygle-ai-camera-app/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/daygle/daygle-ai-camera-app/actions/workflows/github-code-scanning/codeql)
+[![CodeQL](https://github.com/daygle/daygle-ai-camera-app/actions/workflows/codeql.yml/badge.svg)](https://github.com/daygle/daygle-ai-camera-app/actions/workflows/codeql.yml)
 
 A modern, native Android client for your self-hosted [Daygle AI Camera](https://github.com/daygle/daygle-ai-camera) server. View live feeds, browse detection events, and play back recordings with high-performance native tools.
 
