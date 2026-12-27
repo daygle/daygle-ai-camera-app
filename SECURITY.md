@@ -62,9 +62,9 @@ Please include:
 3. Steps to reproduce, or a minimal proof of concept.
 4. Any suggested fix, if you have one.
 
-You will receive an acknowledgement within 72 hours, and a detailed response
-(including next steps and a fix timeline) as soon as we have assessed the
-report. Please allow us time to release a fix before disclosing the issue
+This is a small project, so there is no guaranteed response time. We will send
+a detailed response (including next steps) once we have assessed the report.
+Please allow us time to release a fix before disclosing the issue
 publicly.
 
 ## Responsible disclosure
