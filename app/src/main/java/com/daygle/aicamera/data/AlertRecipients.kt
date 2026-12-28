@@ -125,11 +125,15 @@ private fun titleCase(value: String): String =
 
 private val BEHAVIOUR_ALERTS = listOf(
     "tripwire" to "Line Crossing",
+    "co_presence" to "Co-presence",
     "loiter" to "Loitering",
     "time_of_day" to "Unusual Time",
     "activity_spike" to "Activity Spike",
     "ai_tags" to "AI Tags",
 )
+
+/** Behaviour alerts the user gives a name on the server. */
+private val NAMED_BEHAVIOUR_ALERTS = setOf("tripwire", "co_presence")
 
 /**
  * Every alert, in config order: camera offline first (when the server sent
@@ -182,7 +186,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
                 val rule = zone[key].obj() ?: continue
                 add(
                     AlertSource.CAMERAS, listOf(ci, "detection", "zones", zi, key),
-                    rule, rule.str("name")?.takeIf { key == "tripwire" } ?: name, scope,
+                    rule, rule.str("name")?.takeIf { key in NAMED_BEHAVIOUR_ALERTS } ?: name, scope,
                     rule.flag("email_enabled"), rule.flag("push_enabled"),
                 )
             }

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import java.util.Locale
 
 /**
  * Data models mirroring the JSON returned by the `daygle-ai-camera` FastAPI
@@ -125,7 +126,9 @@ data class Event(
             val id = playableRecordingId ?: return false
             return recordings.firstOrNull { it.id == id }?.mediaReady == false
         }
+    /** What the event is called: the object it found, before the motion around it. */
     val topLabel: String? get() = triggerLabel ?: triggerType
+        ?: detections.filter { isObjectLabel(it.label) }.maxByOrNull { it.confidence }?.label
         ?: detections.maxByOrNull { it.confidence }?.label
         ?: metadataLabel()
 }
@@ -165,6 +168,8 @@ data class PushSettings(
 @Serializable
 data class Recording(
     val id: Int = 0,
+    // The event that started the clip; null on a segment of always-on recording.
+    @SerialName("event_id") val eventId: Int? = null,
     @SerialName("camera_id") val cameraId: String? = null,
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("ended_at") val endedAt: String? = null,
@@ -196,7 +201,15 @@ data class Recording(
     // events is one and none of the others is real (computed by the server).
     @SerialName("false_positive") val falsePositive: FalsePositive? = null,
 ) {
-    val topLabel: String? get() = triggerLabel ?: triggerType ?: detections.maxByOrNull { it.confidence }?.label ?: labels.firstOrNull()
+    /** What the clip is called: its trigger, or the object found in a clip that motion started. */
+    val topLabel: String?
+        get() {
+            val trigger = triggerLabel?.takeIf { it.isNotBlank() }
+            if (trigger != null && trigger.trim().lowercase(Locale.ROOT) !in GENERIC_TRIGGER_LABELS) return trigger
+            return detections.filter { isObjectLabel(it.label) }.maxByOrNull { it.confidence }?.label
+                ?: labels.filter(::isObjectLabel).maxByOrNull { labelConfidences[it] ?: 0.0 }
+                ?: trigger ?: triggerType ?: detections.maxByOrNull { it.confidence }?.label ?: labels.firstOrNull()
+        }
 
     /** Whether the clip's file is written and can be played. */
     val mediaReady: Boolean get() = mediaReadyFlag != false
@@ -259,6 +272,7 @@ data class ExtensionRun(
 @Serializable
 data class TimelineSegmentDto(
     val id: Int = 0,
+    @SerialName("event_id") val eventId: Int? = null,
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("ended_at") val endedAt: String? = null,
     @SerialName("duration_seconds") val durationSeconds: Double = 0.0,
@@ -319,7 +333,22 @@ data class ObjectRule(
     @SerialName("email_enabled") val emailEnabled: Boolean = false,
     @SerialName("push_enabled") val pushEnabled: Boolean = false,
     @SerialName("record_on_detect") val recordOnDetect: Boolean = true,
+    // Where current servers keep email and push; older ones had them on the rule.
+    @SerialName("alert_schedules") val alertSchedules: List<AlertSchedule> = emptyList(),
+) {
+    val alerts: Boolean
+        get() = emailEnabled || pushEnabled || alertSchedules.any { it.emailEnabled || it.pushEnabled }
+}
+
+@Serializable
+data class AlertSchedule(
+    @SerialName("email_enabled") val emailEnabled: Boolean = false,
+    @SerialName("push_enabled") val pushEnabled: Boolean = false,
 )
+
+/** `GET /api/settings/label_groups` (admin only): group name -> member labels. */
+@Serializable
+data class LabelGroups(val groups: Map<String, List<String>> = emptyMap())
 
 /** `GET /api/auth/me`: the signed-in user and the session's CSRF token. */
 @Serializable

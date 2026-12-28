@@ -151,4 +151,17 @@ class AlertRecipientsTest {
         assertEquals(JsonPrimitive(true), updated["enabled"])
         assertEquals(JsonPrimitive(5), updated["offline_delay_minutes"])
     }
+
+    @Test
+    fun findsCoPresenceAlertsByTheirName() {
+        val config = json.parseToJsonElement(
+            """[{"id": "front", "name": "Front", "detection": {"zones": [{"id": "z1", "name": "Driveway",
+                "co_presence": {"name": "Person with pet", "push_enabled": true, "push_recipients": ["user:1"]}}]}}]""",
+        ).jsonArray
+        val target = alertTargets(config, JsonArray(emptyList())).single()
+        assertEquals("Person with pet", target.title)
+        assertTrue(target.pushOn)
+        val saved = withRecipients(config, target.path, target.source, listOf("user:2"), listOf("user:1"))
+        assertEquals(listOf("user:2"), alertTargets(saved, JsonArray(emptyList())).single().email)
+    }
 }

@@ -162,7 +162,7 @@ class ServerSettingsViewModel @Inject constructor(
         if (snapshot.loading || snapshot.saving != null || !snapshot.available(group)) return
         val payload = snapshot.payload(group)
         if (payload.isEmpty()) return
-        val validation = validateServerSettings(group, snapshot.values(group))
+        val validation = validateServerSettings(group, snapshot.values(group), edited = payload.keys)
         if (validation != null) {
             _state.update { it.copy(message = null, error = validation) }
             return

@@ -114,7 +114,11 @@ class PlayerViewModel @Inject constructor(
     private fun loadLabelFilter() {
         viewModelScope.launch {
             if (!repository.isAdmin()) return@launch
-            repository.systemSettings().onSuccess { _labelFilter.value = configuredOverlayLabels(it) }
+            val settings = repository.systemSettings().getOrNull() ?: return@launch
+            // Without the groups a rule for "animal" would hide the cat it is
+            // for, so the overlay then keeps drawing every label.
+            val groups = repository.labelGroups().getOrNull() ?: return@launch
+            _labelFilter.value = configuredOverlayLabels(settings, groups)
         }
     }
 

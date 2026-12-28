@@ -6,14 +6,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.Recording
+import com.daygle.aicamera.data.model.TimelineCamera
 import com.daygle.aicamera.data.model.TimelineResponse
 import com.daygle.aicamera.data.model.TimelineSegmentDto
 import com.daygle.aicamera.ui.friendlyMessage
+import com.daygle.aicamera.ui.isContinuous
 import com.daygle.aicamera.ui.isMotion
 import com.daygle.aicamera.ui.isSound
 import com.daygle.aicamera.ui.parseTimestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,7 +47,50 @@ data class TimelineReady(
     val refreshing: Boolean = false,
     /** Only clips that fired an alert are shown. */
     val alertOnly: Boolean = false,
-)
+    /** Always-on recording that no event started. */
+    val continuousSegments: List<TimelineSegment> = emptyList(),
+    /** The cameras that can be picked; empty on servers without the timeline endpoint. */
+    val cameras: List<TimelineCamera> = emptyList(),
+    /** The camera shown, or null for all of them. */
+    val cameraId: String? = null,
+) {
+    val allSegments: List<TimelineSegment>
+        get() = objectSegments + soundSegments + motionSegments + continuousSegments
+}
+
+/** One day's clips, with the camera each server response was for. */
+internal data class TimelineDay(
+    val cameras: List<TimelineCamera>,
+    /** Camera id -> its clips. */
+    val recordings: Map<String, List<TimelineSegmentDto>>,
+) {
+    /** The clips of [cameraId], or of every camera when it is null, oldest first. */
+    fun clips(cameraId: String?): List<TimelineSegmentDto> =
+        (if (cameraId != null) recordings[cameraId].orEmpty() else recordings.values.flatten())
+            .sortedBy { it.timelineStartSeconds }
+}
+
+/**
+ * Load a day for every camera. The server answers for one camera at a time
+ * (its first when none is named) and lists the others beside it, so the first
+ * answer says which to ask for next. One camera failing fails the day: a
+ * timeline that leaves a camera out without saying so reads as "nothing happened".
+ */
+internal suspend fun loadTimelineDay(
+    fetch: suspend (cameraId: String?) -> Result<TimelineResponse>,
+): Result<TimelineDay> {
+    val first = fetch(null).getOrElse { return Result.failure(it) }
+    val firstId = first.camera?.id.orEmpty()
+    val others = coroutineScope {
+        first.cameras.map { it.id }.filter { it.isNotEmpty() && it != firstId }.distinct()
+            .map { id -> async { id to fetch(id) } }.awaitAll()
+    }
+    val recordings = linkedMapOf(firstId to first.recordings)
+    for ((id, result) in others) {
+        recordings[id] = result.getOrElse { return Result.failure(it) }.recordings
+    }
+    return Result.success(TimelineDay(first.cameras, recordings))
+}
 
 sealed interface TimelineUiState {
     data object Loading : TimelineUiState
@@ -55,7 +103,8 @@ sealed interface TimelineUiState {
  * pre-clamps recordings to the selected day in the requested timezone and
  * precomputes each bar's seconds-from-midnight. Falls back to the local
  * grouping over `GET /api/recordings` when the timeline endpoint is
- * unavailable (older server), so the screen degrades gracefully.
+ * unavailable (older server), so the screen degrades gracefully. Every
+ * camera's clips are loaded, and picking a camera narrows them in the app.
  */
 @HiltViewModel
 class TimelineViewModel @Inject constructor(
@@ -69,11 +118,12 @@ class TimelineViewModel @Inject constructor(
     private var startTime: LocalTime = LocalTime.MIN
     private var endTime: LocalTime = LocalTime.MAX
     private var alertOnly: Boolean = false
+    private var cameraId: String? = null
     private var loadJob: Job? = null
 
-    // The last loaded day, kept so toggling Alert Only re-filters it locally
+    // The last loaded day, kept so toggling Alert Only or a camera re-filters it locally
     // instead of refetching (the server flags alerted clips per segment).
-    private var lastTimeline: TimelineResponse? = null
+    private var lastTimeline: TimelineDay? = null
     private var lastRecordings: List<Recording>? = null
 
     init {
@@ -93,12 +143,23 @@ class TimelineViewModel @Inject constructor(
 
     fun setAlertOnly(value: Boolean) {
         alertOnly = value
+        refilter()
+    }
+
+    /** Show one camera, or all of them when [id] is null. */
+    fun setCamera(id: String?) {
+        cameraId = id
+        refilter()
+    }
+
+    private fun refilter() {
         val rebuilt = lastTimeline?.let(::buildReady) ?: lastRecordings?.let(::buildReadyFromRecordings)
         _state.update { current ->
             when {
                 rebuilt != null && current is TimelineUiState.Ready ->
                     TimelineUiState.Ready(rebuilt.copy(refreshing = current.data.refreshing))
-                current is TimelineUiState.Ready -> TimelineUiState.Ready(current.data.copy(alertOnly = value))
+                current is TimelineUiState.Ready ->
+                    TimelineUiState.Ready(current.data.copy(alertOnly = alertOnly, cameraId = cameraId))
                 else -> current
             }
         }
@@ -127,10 +188,13 @@ class TimelineViewModel @Inject constructor(
         // overwrite the day the user is now looking at.
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            val timelineResult = repository.recordingsTimeline(
-                day = selectedDate.format(DAY_FORMAT),
-                tzOffsetMinutes = tzOffsetMinutes(selectedDate),
-            )
+            val timelineResult = loadTimelineDay { camera ->
+                repository.recordingsTimeline(
+                    cameraId = camera,
+                    day = selectedDate.format(DAY_FORMAT),
+                    tzOffsetMinutes = tzOffsetMinutes(selectedDate),
+                )
+            }
             val timeline = timelineResult.getOrNull()
             val timelineError = timelineResult.exceptionOrNull()
             if (timeline != null) {
@@ -164,17 +228,21 @@ class TimelineViewModel @Inject constructor(
         }
     }
 
-    private fun buildReady(timeline: TimelineResponse): TimelineReady {
+    private fun buildReady(timeline: TimelineDay): TimelineReady {
         val objects = mutableListOf<TimelineSegment>()
         val sounds = mutableListOf<TimelineSegment>()
         val motions = mutableListOf<TimelineSegment>()
+        val continuous = mutableListOf<TimelineSegment>()
+        // A picked camera that has since been removed must not hide the rest.
+        if (timeline.cameras.none { it.id == cameraId }) cameraId = null
 
-        timeline.recordings.forEach { dto ->
+        timeline.clips(cameraId).forEach { dto ->
             if (alertOnly && !dto.alerted) return@forEach
             val segment = dto.toSegment() ?: return@forEach
             if (!inTimeRange(segment.startMinute * 60f)) return@forEach
             when {
                 dto.isSound() -> sounds.add(segment)
+                dto.isContinuous() -> continuous.add(segment)
                 dto.isMotion() -> motions.add(segment)
                 else -> objects.add(segment)
             }
@@ -188,6 +256,9 @@ class TimelineViewModel @Inject constructor(
             soundSegments = sounds,
             motionSegments = motions,
             alertOnly = alertOnly,
+            continuousSegments = continuous,
+            cameras = timeline.cameras,
+            cameraId = cameraId,
         )
     }
 
@@ -196,6 +267,7 @@ class TimelineViewModel @Inject constructor(
         val objects = mutableListOf<TimelineSegment>()
         val sounds = mutableListOf<TimelineSegment>()
         val motions = mutableListOf<TimelineSegment>()
+        val continuous = mutableListOf<TimelineSegment>()
 
         recordings.forEach { recording ->
             if (alertOnly && recording.events.none { it.alerted }) return@forEach
@@ -219,6 +291,7 @@ class TimelineViewModel @Inject constructor(
 
             when {
                 recording.isSound() -> sounds.add(segment)
+                recording.isContinuous() -> continuous.add(segment)
                 recording.isMotion() -> motions.add(segment)
                 else -> objects.add(segment)
             }
@@ -232,6 +305,7 @@ class TimelineViewModel @Inject constructor(
             soundSegments = sounds,
             motionSegments = motions,
             alertOnly = alertOnly,
+            continuousSegments = continuous,
         )
     }
 

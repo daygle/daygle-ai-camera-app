@@ -408,6 +408,9 @@ class CameraRepository(
 
     suspend fun systemSettings(): Result<SystemSettings> = suspendRunCatching { session.api.systemSettings() }
 
+    /** Label group name -> its member labels (admin only). */
+    suspend fun labelGroups(): Result<Map<String, List<String>>> = suspendRunCatching { session.api.labelGroups().groups }
+
     /** Admin-only runtime configuration currently in effect on the server. */
     suspend fun editableServerSettings(): Result<JsonObject> = suspendRunCatching { session.api.editableServerSettings() }
 

@@ -37,4 +37,16 @@ class EventsViewModelTest {
         assertEquals(1, filter.activeCount())
         assertEquals(null, EventsFilter().toQuery().aiCheck)
     }
+
+    @Test
+    fun anEventWithAnObjectAndMotionIsListedUnderObject() {
+        val events = listOf(
+            """{"id": 1, "source": "front", "detections": [{"label": "motion", "confidence": 1.0}, {"label": "cat", "confidence": 0.6}]}""",
+            """{"id": 2, "source": "front", "detections": [{"label": "motion", "confidence": 1.0}]}""",
+        ).map { json.decodeFromString<Event>(it) }
+        fun ids(mode: String) =
+            EventsViewModel.applyLocalFilters(events, EventsFilter(selectedModes = setOf(mode))).map { it.id }
+        assertEquals(listOf(1), ids("Object"))
+        assertEquals(listOf(2), ids("Motion"))
+    }
 }

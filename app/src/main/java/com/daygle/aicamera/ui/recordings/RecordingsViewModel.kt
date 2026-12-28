@@ -13,12 +13,15 @@ import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.aiTags
+import com.daygle.aicamera.ui.isContinuous
 import com.daygle.aicamera.ui.isMotion
 import com.daygle.aicamera.ui.isSound
-import com.daygle.aicamera.ui.isSoundLabel
+import com.daygle.aicamera.data.model.isSoundLabel
 import com.daygle.aicamera.ui.library.LibraryPager
 import com.daygle.aicamera.ui.library.RecordingSaveActions
+import com.daygle.aicamera.ui.library.TodayWindow
 import com.daygle.aicamera.ui.library.endOfDayIso
+import com.daygle.aicamera.ui.library.isIdQuery
 import com.daygle.aicamera.ui.library.startOfDayIso
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -36,8 +39,8 @@ enum class SortOrder(val label: String) {
 }
 
 /**
- * Filters for the Recordings list. Search, time period, camera, label, face
- * and sort run on the server over the full history; camera, label and face
+ * Filters for the Recordings list, which opens on today. Search, time period, camera, label, face
+ * and sort run on the server over the whole time period; camera, label and face
  * are single choices to match. Type and trigger apply to the loaded pages.
  */
 data class RecordingsFilter(
@@ -67,8 +70,8 @@ data class RecordingsFilter(
 
     fun toQuery(): LibraryQuery = LibraryQuery(
         query = query,
-        since = startOfDayIso(dateStart),
-        until = endOfDayIso(dateEnd),
+        since = startOfDayIso(dateStart).takeUnless { isIdQuery(query) },
+        until = endOfDayIso(dateEnd).takeUnless { isIdQuery(query) },
         cameraId = selectedCameras.firstOrNull(),
         label = selectedLabels.firstOrNull(),
         face = face,
@@ -91,7 +94,7 @@ data class RecordingsReady(
     /** Label and face options for the time window; null on servers without facets. */
     val facets: LibraryFacets? = null,
 ) {
-    val availableModes: List<String> = listOf("Object", "Sound", "Motion")
+    val availableModes: List<String> = listOf("Object", "Sound", "Motion", "Continuous")
 
     // Derived collections are lazy: the Ready state is rebuilt on every change.
 
@@ -139,6 +142,7 @@ class RecordingsViewModel @Inject constructor(
     val recordingSave = RecordingSaveActions(viewModelScope, repository)
 
     private var filter = RecordingsFilter()
+    private val todayWindow = TodayWindow()
     private var savedOnly = false
     private var initialized = false
     private var needsSavedRefresh = false
@@ -175,12 +179,26 @@ class RecordingsViewModel @Inject constructor(
         if (initialized) return
         initialized = true
         this.savedOnly = savedOnly
-        if (savedOnly) filter = RecordingsFilter(dateStart = null, dateEnd = null)
+        filter = defaultFilter()
         load()
+    }
+
+    /** Recordings open on today; Saved Videos, kept for good, on all of them. */
+    private fun defaultFilter(): RecordingsFilter =
+        if (savedOnly) RecordingsFilter(dateStart = null, dateEnd = null) else RecordingsFilter()
+
+    /** Move a list showing "today" on to the new day; true when it was (and is reloading). */
+    private fun followToday(): Boolean {
+        val today = todayWindow.rolledOver(filter.dateStart, filter.dateEnd) ?: return false
+        setDateRange(today, today)
+        return true
     }
 
     /** Reload cameras, filter options and the first page (pull-to-refresh). */
     fun load() {
+        todayWindow.rolledOver(filter.dateStart, filter.dateEnd)?.let { today ->
+            filter = filter.copy(dateStart = today, dateEnd = today)
+        }
         viewModelScope.launch {
             repository.cameras().onSuccess {
                 cameras = it
@@ -199,6 +217,7 @@ class RecordingsViewModel @Inject constructor(
     /** The screen resumed: start re-checking clips the server is still writing. */
     fun onScreenResumed() {
         visible = true
+        if (initialized && followToday()) return
         if (needsSavedRefresh) {
             needsSavedRefresh = false
             reloadRecordings()
@@ -229,10 +248,11 @@ class RecordingsViewModel @Inject constructor(
     }
 
     private fun loadFacets() {
-        val query = filter.toQuery()
+        val since = startOfDayIso(filter.dateStart)
+        val until = endOfDayIso(filter.dateEnd)
         facetsJob?.cancel()
         facetsJob = viewModelScope.launch {
-            facets = repository.libraryFacets("recordings", query.since, query.until).getOrNull()
+            facets = repository.libraryFacets("recordings", since, until).getOrNull()
             publish()
         }
     }
@@ -279,8 +299,9 @@ class RecordingsViewModel @Inject constructor(
 
     fun setSortOrder(sortOrder: SortOrder) = updateFilter { it.copy(sortOrder = sortOrder) }
 
+    /** Back to the period the list opens on, with no filters. */
     fun clearFilters() {
-        updateFilter { RecordingsFilter(dateStart = null, dateEnd = null) }
+        updateFilter { defaultFilter() }
         loadFacets()
     }
 
@@ -341,6 +362,7 @@ class RecordingsViewModel @Inject constructor(
                 result = result.filter { r ->
                     val mode = when {
                         r.isSound() -> "Sound"
+                        r.isContinuous() -> "Continuous"
                         r.isMotion() -> "Motion"
                         else -> "Object"
                     }

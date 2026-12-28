@@ -18,9 +18,12 @@ import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.metadataLabel
 import com.daygle.aicamera.ui.events.isMotionEvent
 import com.daygle.aicamera.ui.events.isSoundEvent
-import com.daygle.aicamera.ui.isSoundLabel
+import com.daygle.aicamera.data.model.isSoundLabel
 import com.daygle.aicamera.ui.library.LibraryPager
+import com.daygle.aicamera.ui.library.TodayWindow
 import com.daygle.aicamera.ui.library.endOfDayIso
+import com.daygle.aicamera.ui.library.isIdQuery
+import com.daygle.aicamera.ui.library.isToday
 import com.daygle.aicamera.ui.library.startOfDayIso
 import com.daygle.aicamera.util.FileDownloader
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -40,8 +43,8 @@ enum class SnapshotsSortOrder(val label: String) {
 }
 
 /**
- * Filters for the Snapshots list. Search, time period, camera, label, face
- * and sort run on the server over the full history; camera, label and face
+ * Filters for the Snapshots list, which opens on today. Search, time period, camera, label, face
+ * and sort run on the server over the whole time period; camera, label and face
  * are single choices to match. Type and trigger apply to the loaded pages.
  */
 data class SnapshotsFilter(
@@ -57,6 +60,9 @@ data class SnapshotsFilter(
     val falsePositive: FalsePositiveFilter? = null,
     val sortOrder: SnapshotsSortOrder = SnapshotsSortOrder.NEWEST,
 ) {
+    /** Whether the period is another than the one the list opens on. */
+    val hasCustomPeriod: Boolean get() = !isToday(dateStart, dateEnd)
+
     fun activeCount(): Int {
         var count = 0
         if (query.isNotBlank()) count++
@@ -71,8 +77,8 @@ data class SnapshotsFilter(
 
     fun toQuery(): LibraryQuery = LibraryQuery(
         query = query,
-        since = startOfDayIso(dateStart),
-        until = endOfDayIso(dateEnd),
+        since = startOfDayIso(dateStart).takeUnless { isIdQuery(query) },
+        until = endOfDayIso(dateEnd).takeUnless { isIdQuery(query) },
         cameraId = selectedCameras.firstOrNull(),
         label = selectedLabels.firstOrNull(),
         face = face,
@@ -144,6 +150,7 @@ class SnapshotsViewModel @Inject constructor(
     private val downloader = FileDownloader(context, repository.httpClient())
 
     private var filter = SnapshotsFilter()
+    private val todayWindow = TodayWindow()
     private var cameras: List<Camera> = emptyList()
     private var facets: LibraryFacets? = null
 
@@ -168,6 +175,9 @@ class SnapshotsViewModel @Inject constructor(
 
     /** Reload cameras, filter options and the first page (pull-to-refresh). */
     fun load() {
+        todayWindow.rolledOver(filter.dateStart, filter.dateEnd)?.let { today ->
+            filter = filter.copy(dateStart = today, dateEnd = today)
+        }
         viewModelScope.launch {
             repository.cameras().onSuccess {
                 cameras = it
@@ -180,16 +190,23 @@ class SnapshotsViewModel @Inject constructor(
 
     fun loadMore() = pager.loadMore()
 
+    /** The screen resumed: a list showing "today" moves on to the new day. */
+    fun onScreenResumed() {
+        val today = todayWindow.rolledOver(filter.dateStart, filter.dateEnd) ?: return
+        setDateRange(today, today)
+    }
+
     private fun reloadSnapshots() {
         val query = filter.toQuery()
         pager.reload({ cursor -> repository.snapshotsPage(query, cursor) })
     }
 
     private fun loadFacets() {
-        val query = filter.toQuery()
+        val since = startOfDayIso(filter.dateStart)
+        val until = endOfDayIso(filter.dateEnd)
         facetsJob?.cancel()
         facetsJob = viewModelScope.launch {
-            facets = repository.libraryFacets("snapshots", query.since, query.until).getOrNull()
+            facets = repository.libraryFacets("snapshots", since, until).getOrNull()
             publish()
         }
     }
@@ -236,8 +253,9 @@ class SnapshotsViewModel @Inject constructor(
 
     fun setSortOrder(sortOrder: SnapshotsSortOrder) = updateFilter { it.copy(sortOrder = sortOrder) }
 
+    /** Back to today with no filters. */
     fun clearFilters() {
-        updateFilter { SnapshotsFilter(dateStart = null, dateEnd = null) }
+        updateFilter { SnapshotsFilter() }
         loadFacets()
     }
 

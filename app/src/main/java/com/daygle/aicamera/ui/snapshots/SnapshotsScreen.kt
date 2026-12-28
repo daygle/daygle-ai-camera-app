@@ -96,6 +96,7 @@ import com.daygle.aicamera.data.model.aiVerification
 import com.daygle.aicamera.data.model.faceIdentities
 import com.daygle.aicamera.ui.ForceLandscape
 import com.daygle.aicamera.ui.HideSystemBars
+import com.daygle.aicamera.ui.LifecycleResumeEffect
 import com.daygle.aicamera.ui.LocalUse24Hour
 import com.daygle.aicamera.ui.components.AiDescriptionText
 import com.daygle.aicamera.ui.components.EmptyState
@@ -119,6 +120,7 @@ import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
 import com.daygle.aicamera.ui.library.LoadMoreEffect
 import com.daygle.aicamera.ui.library.PagingFooter
+import com.daygle.aicamera.ui.library.emptyListMessage
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -130,6 +132,7 @@ fun SnapshotsScreen(
     viewModel: SnapshotsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(onPause = {}, onResume = viewModel::onScreenResumed)
     var openEventId by remember { mutableStateOf<Int?>(null) }
     var showFilterSheet by remember { mutableStateOf(false) }
     val canMark by viewModel.falsePositives.canMark.collectAsStateWithLifecycle()
@@ -281,7 +284,7 @@ fun SnapshotsScreen(
                         )
                     }
 
-                    if (activeFilterCount > 0) {
+                    if (activeFilterCount > 0 || data.filter.hasCustomPeriod) {
                         TextButton(onClick = viewModel::clearFilters) {
                             Text("Reset", style = MaterialTheme.typography.labelLarge)
                         }
@@ -306,7 +309,7 @@ fun SnapshotsScreen(
                 ) {
                     if (data.filtered.isEmpty() && !data.hasMore && !data.loadingMore && data.loadMoreError == null) {
                         EmptyState(
-                            if (activeFilterCount > 0) "No snapshots match your filters." else "No snapshots on the server yet.",
+                            emptyListMessage("snapshots", activeFilterCount > 0, data.filter.dateStart, data.filter.dateEnd),
                         )
                     } else {
                         val lazyListState = rememberLazyListState(

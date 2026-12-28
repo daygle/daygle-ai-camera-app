@@ -5,6 +5,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.TimelineSegmentDto
+import com.daygle.aicamera.data.model.isMotionLabel
+import com.daygle.aicamera.data.model.isObjectLabel
+import com.daygle.aicamera.data.model.isSoundLabel
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -21,28 +24,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 val LocalUse24Hour = staticCompositionLocalOf { false }
 
-private val SOUND_CLASS_IDS = setOf(
-    "cat_meow", "dog_bark", "glass_breaking", "smoke_alarm",
-    "baby_crying", "doorbell", "car_alarm", "loud_bang"
-)
-
-// Labels are server identifiers, so they are lowercased with Locale.ROOT: in a
-// Turkish locale "MOTION" would otherwise become "motıon" and match nothing.
-
-/** Returns true if the label identifies a sound category. */
-fun isSoundLabel(label: String?): Boolean {
-    val normalized = label?.trim()?.lowercase(Locale.ROOT)?.replace(" ", "_") ?: return false
-    return normalized in SOUND_CLASS_IDS || normalized.contains("sound")
-}
-
-/** Returns true if the label identifies a motion detection. */
-fun isMotionLabel(label: String?): Boolean {
-    val normalized = label?.trim()?.lowercase(Locale.ROOT)?.replace(" ", "_") ?: return false
-    return normalized.contains("motion") || normalized.contains("movement")
-}
-
 /**
  * True when an item's source, trigger or labels identify a sound detection.
+ * A sound heard during a clip that something else started does not make it one.
  * Shared by every list filter, badge and timeline lane so they classify alike.
  */
 fun isSoundDetection(
@@ -54,24 +38,41 @@ fun isSoundDetection(
     source.equals("sound", ignoreCase = true) ||
         triggerType.equals("sound", ignoreCase = true) ||
         isSoundLabel(triggerLabel) ||
-        labels.any(::isSoundLabel)
+        (labels.any(::isSoundLabel) && labels.none(::isObjectLabel))
 
-/** True when an item's source, trigger or labels identify a motion detection. */
+/**
+ * True when an item's source, trigger or labels identify a motion detection
+ * and it names no object. The server stores the motion that woke the detector
+ * beside the cat it found, and that is an object detection, as on the web.
+ */
 fun isMotionDetection(
     source: String?,
     triggerType: String?,
     triggerLabel: String?,
     labels: Iterable<String>,
-): Boolean =
-    source.equals("motion", ignoreCase = true) ||
+): Boolean {
+    if (isObjectLabel(triggerLabel) || labels.any(::isObjectLabel)) return false
+    return source.equals("motion", ignoreCase = true) ||
         triggerType.equals("motion", ignoreCase = true) ||
         isMotionLabel(triggerLabel) ||
         labels.any(::isMotionLabel)
+}
+
+/**
+ * True for a segment of always-on recording: no event started it and it has no
+ * trigger label. Event clips made while always-on recording is enabled carry
+ * the same trigger type, so that alone does not tell.
+ */
+fun isContinuousRecording(eventId: Int?, triggerType: String?, triggerLabel: String?): Boolean =
+    eventId == null && triggerLabel.isNullOrBlank() &&
+        triggerType?.trim()?.lowercase(Locale.ROOT) in setOf("continuous", "none", "off")
 
 fun Recording.isSound(): Boolean = isSoundDetection(source, triggerType, triggerLabel, labels)
 fun Recording.isMotion(): Boolean = isMotionDetection(source, triggerType, triggerLabel, labels)
+fun Recording.isContinuous(): Boolean = isContinuousRecording(eventId, triggerType, triggerLabel)
 fun TimelineSegmentDto.isSound(): Boolean = isSoundDetection(source, triggerType, triggerLabel, labels)
 fun TimelineSegmentDto.isMotion(): Boolean = isMotionDetection(source, triggerType, triggerLabel, labels)
+fun TimelineSegmentDto.isContinuous(): Boolean = isContinuousRecording(eventId, triggerType, triggerLabel)
 
 // DateTimeFormatter.ofPattern is expensive, and list rows call these on every
 // item during scrolling/recomposition, so instances are cached per (24h, locale).

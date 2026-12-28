@@ -1,5 +1,10 @@
 package com.daygle.aicamera.ui
 
+import com.daygle.aicamera.data.SessionManager
+import com.daygle.aicamera.data.model.Event
+import com.daygle.aicamera.data.model.Recording
+import com.daygle.aicamera.data.model.isMotionLabel
+import com.daygle.aicamera.data.model.isSoundLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -93,5 +98,33 @@ class FormatTest {
             )
         )
         assertEquals("Person (92%), Motion (3.4%), Motion (50%)", summary)
+    }
+
+    @Test
+    fun anObjectFoundBesideMotionIsAnObjectDetection() {
+        // The server stores the motion that woke the detector with the cat it found.
+        assertFalse(isMotionDetection("front", null, null, listOf("motion", "cat")))
+        assertFalse(isMotionDetection("rtsp", "alert", "motion", listOf("cat")))
+        assertTrue(isMotionDetection("rtsp", "alert", "motion", listOf("motion")))
+        // A bark heard during a clip a person started does not make it a sound clip.
+        assertFalse(isSoundDetection("rtsp", "alert", "person", listOf("person", "dog_bark")))
+        assertTrue(isSoundDetection("rtsp", "alert", "dog_bark", listOf("dog_bark")))
+    }
+
+    @Test
+    fun rowsAreNamedAfterTheObjectBeforeTheMotion() {
+        val json = SessionManager.json
+        val event = json.decodeFromString<Event>(
+            """{"id": 1, "detections": [{"label": "motion", "confidence": 1.0}, {"label": "cat", "confidence": 0.6}]}"""
+        )
+        assertEquals("cat", event.topLabel)
+        val motion = json.decodeFromString<Event>("""{"id": 2, "detections": [{"label": "motion", "confidence": 1.0}]}""")
+        assertEquals("motion", motion.topLabel)
+
+        fun title(body: String) = json.decodeFromString<Recording>("""{"id": 3, "trigger_type": "alert", $body}""").topLabel
+        assertEquals("cat", title(""""trigger_label": "motion", "labels": ["bird", "cat"], "label_confidences": {"bird": 0.3, "cat": 0.7}"""))
+        assertEquals("person", title(""""trigger_label": "person", "labels": ["cat"]"""))
+        assertEquals("motion", title(""""trigger_label": "motion", "labels": []"""))
+        assertEquals("dog_bark", title(""""trigger_label": "dog_bark", "labels": ["dog_bark"]"""))
     }
 }

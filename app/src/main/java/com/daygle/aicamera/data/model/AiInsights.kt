@@ -95,6 +95,14 @@ fun Event.aiVerification(): AiVerification? {
     val details = (record["labels"].asObject() ?: JsonObject(emptyMap())).mapNotNull { (label, value) ->
         value.asObject()?.let { verdictLine(label, it) }
     }
+    // An alert raised only for the model to confirm is held back without a yes.
+    if (delivered == false && status in setOf("unsure", "error", "skipped")) {
+        return AiVerification(
+            AiVerdict.UNVERIFIED,
+            "Notification not sent: the AI model has to confirm this object and could not.",
+            details,
+        )
+    }
     return when (status) {
         "confirmed" -> AiVerification(AiVerdict.CONFIRMED, "The AI model confirmed this alert.", details)
         "filtered" -> AiVerification(

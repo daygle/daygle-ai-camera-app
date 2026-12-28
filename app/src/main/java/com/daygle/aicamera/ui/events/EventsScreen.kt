@@ -73,6 +73,7 @@ import com.daygle.aicamera.ui.formatTimestamp
 import com.daygle.aicamera.ui.LifecycleResumeEffect
 import com.daygle.aicamera.ui.library.LoadMoreEffect
 import com.daygle.aicamera.ui.library.PagingFooter
+import com.daygle.aicamera.ui.library.emptyListMessage
 import com.daygle.aicamera.ui.components.EmptyState
 import com.daygle.aicamera.ui.components.aiVerdictIcon
 import com.daygle.aicamera.ui.components.ErrorState
@@ -293,7 +294,7 @@ fun EventsScreen(
                         )
                     }
 
-                    if (activeFilterCount > 0) {
+                    if (activeFilterCount > 0 || data.filter.hasCustomPeriod) {
                         TextButton(onClick = viewModel::clearFilters) {
                             Text("Reset", style = MaterialTheme.typography.labelLarge)
                         }
@@ -333,7 +334,7 @@ fun EventsScreen(
                 ) {
                     if (data.filtered.isEmpty() && !data.hasMore && !data.loadingMore && data.loadMoreError == null) {
                         EmptyState(
-                            if (activeFilterCount > 0) "No events match your filters." else "No events recorded yet.",
+                            emptyListMessage("events", activeFilterCount > 0, data.filter.dateStart, data.filter.dateEnd),
                         )
                     } else {
                         val lazyListState = rememberLazyListState(

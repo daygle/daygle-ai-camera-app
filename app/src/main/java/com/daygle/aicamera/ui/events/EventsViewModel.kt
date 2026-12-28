@@ -17,10 +17,13 @@ import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.aiVerdict
 import com.daygle.aicamera.data.model.metadataLabel
 import com.daygle.aicamera.ui.friendlyMessage
-import com.daygle.aicamera.ui.isSoundLabel
+import com.daygle.aicamera.data.model.isSoundLabel
 import com.daygle.aicamera.ui.library.LibraryPager
 import com.daygle.aicamera.ui.library.PagerSnapshot
+import com.daygle.aicamera.ui.library.TodayWindow
 import com.daygle.aicamera.ui.library.endOfDayIso
+import com.daygle.aicamera.ui.library.isIdQuery
+import com.daygle.aicamera.ui.library.isToday
 import com.daygle.aicamera.ui.library.startOfDayIso
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -39,16 +42,17 @@ enum class EventsSortOrder(val label: String) {
 }
 
 /**
- * Filters for the Events list. Search, time period, camera, label, face,
- * alerts and sort run on the server over the full history (the same filters
- * as the web UI's library bar). Camera, label and face are single choices to
+ * Filters for the Events list, which opens on today. Search, time period,
+ * camera, label, face, alerts and sort run on the server over the whole time
+ * period, however far back it goes (the same filters as the web UI's library
+ * bar). Camera, label and face are single choices to
  * match. Type and trigger are applied to the loaded pages in the app, as the
  * web UI does.
  */
 data class EventsFilter(
     val query: String = "",
-    val dateStart: LocalDate? = null,
-    val dateEnd: LocalDate? = null,
+    val dateStart: LocalDate? = LocalDate.now(),
+    val dateEnd: LocalDate? = LocalDate.now(),
     val selectedModes: Set<String> = emptySet(),
     val selectedCameras: Set<String> = emptySet(),
     val selectedTriggerTypes: Set<String> = emptySet(),
@@ -63,10 +67,12 @@ data class EventsFilter(
     val objectCheck: DetectionVerdictFilter? = null,
     val sortOrder: EventsSortOrder = EventsSortOrder.NEWEST
 ) {
+    /** Whether the period is another than the one the list opens on. */
+    val hasCustomPeriod: Boolean get() = !isToday(dateStart, dateEnd)
+
     fun activeCount(): Int {
         var count = 0
         if (query.isNotBlank()) count++
-        if (dateStart != null || dateEnd != null) count++
         count += selectedModes.size
         count += selectedCameras.size
         count += selectedTriggerTypes.size
@@ -81,8 +87,8 @@ data class EventsFilter(
 
     fun toQuery(): LibraryQuery = LibraryQuery(
         query = query,
-        since = startOfDayIso(dateStart),
-        until = endOfDayIso(dateEnd),
+        since = startOfDayIso(dateStart).takeUnless { isIdQuery(query) },
+        until = endOfDayIso(dateEnd).takeUnless { isIdQuery(query) },
         cameraId = selectedCameras.firstOrNull(),
         label = selectedLabels.firstOrNull(),
         face = face,
@@ -168,6 +174,7 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
     val state: StateFlow<EventsUiState> = _state.asStateFlow()
 
     private var filter = EventsFilter()
+    private val todayWindow = TodayWindow()
     private var cameras: List<Camera> = emptyList()
     private var facets: LibraryFacets? = null
     private var aiSearch: AiSearchState? = null
@@ -197,6 +204,9 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
     fun load() {
         queryJob?.cancel()
         queryJob = null
+        todayWindow.rolledOver(filter.dateStart, filter.dateEnd)?.let { today ->
+            filter = filter.copy(dateStart = today, dateEnd = today)
+        }
         viewModelScope.launch {
             repository.cameras().onSuccess {
                 cameras = it
@@ -209,16 +219,24 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
 
     fun loadMore() = pager.loadMore()
 
+    /** Move a list showing "today" on to the new day; true when it was (and is reloading). */
+    private fun followToday(): Boolean {
+        val today = todayWindow.rolledOver(filter.dateStart, filter.dateEnd) ?: return false
+        setDateRange(today, today)
+        return true
+    }
+
     /** Start periodic refresh of the newest events (called when the screen is resumed). */
     fun startPolling() {
         pollJob?.cancel()
+        followToday()
         pollJob = viewModelScope.launch {
             while (true) {
                 // Events change slowly compared to dashboard snapshots; a fixed
                 // 30 s cadence keeps the feed current without hammering the
                 // server. Only a newest-first list gains rows at its head.
                 delay(POLL_INTERVAL_MS)
-                if (filter.sortOrder == EventsSortOrder.NEWEST) pager.pollHead()
+                if (!followToday() && filter.sortOrder == EventsSortOrder.NEWEST) pager.pollHead()
                 refreshPreparing()
             }
         }
@@ -249,12 +267,13 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
     }
 
     private fun loadFacets() {
-        val query = filter.toQuery()
+        val since = startOfDayIso(filter.dateStart)
+        val until = endOfDayIso(filter.dateEnd)
         facetsJob?.cancel()
         facetsJob = viewModelScope.launch {
             // Older servers have no facets endpoint: the sheet then lists the
             // labels seen in the loaded events instead.
-            facets = repository.libraryFacets("events", query.since, query.until).getOrNull()
+            facets = repository.libraryFacets("events", since, until).getOrNull()
             publish()
         }
     }
@@ -324,10 +343,10 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
 
     fun setSortOrder(order: EventsSortOrder) = updateFilter { it.copy(sortOrder = order) }
 
+    /** Back to today with no filters. */
     fun clearFilters() {
-        val hadWindow = filter.dateStart != null || filter.dateEnd != null
         updateFilter { EventsFilter() }
-        if (hadWindow) loadFacets()
+        loadFacets()
     }
 
     /** Run a plain-English search; results replace the list until [clearAiSearch]. */

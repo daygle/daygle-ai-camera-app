@@ -4,6 +4,7 @@ import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.SystemSettings
 import com.daygle.aicamera.data.model.TrackSample
+import com.daygle.aicamera.data.model.GENERIC_TRIGGER_LABELS
 import com.daygle.aicamera.ui.isSoundDetection
 import com.daygle.aicamera.ui.parseTimestamp
 import kotlinx.serialization.SerialName
@@ -81,7 +82,6 @@ fun normalizeBox(box: TrackBox?, frameWidth: Int, frameHeight: Int): TrackBox? {
 }
 
 // Labels that only say something happened, not what.
-private val GENERIC_TRIGGER_LABELS = setOf("motion", "alert", "human", "object", "none", "off", "continuous")
 private val GENERIC_LABELS = GENERIC_TRIGGER_LABELS + ""
 
 /**
@@ -320,15 +320,19 @@ data class OverlaySource(
 
 /**
  * Labels the overlay draws, as on the web player: motion, plus the label of
- * every enabled object rule in any camera zone that alerts or records.
+ * every enabled object rule in any camera zone that alerts or records. A rule
+ * for one of the server's label [groups] (`animal`) covers each of its members.
  */
-fun configuredOverlayLabels(settings: SystemSettings): Set<String> = buildSet {
+fun configuredOverlayLabels(settings: SystemSettings, groups: Map<String, List<String>> = emptyMap()): Set<String> = buildSet {
     add("motion")
+    val members = groups.entries.associate { (name, labels) -> name.trim().lowercase(Locale.ROOT) to labels }
     for (camera in settings.cameras) {
         for (zone in camera.detection?.zones.orEmpty()) {
             for (rule in zone.objectRules) {
-                if (!rule.enabled || !(rule.emailEnabled || rule.pushEnabled || rule.recordOnDetect)) continue
-                rule.label?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }?.let(::add)
+                if (!rule.enabled || !(rule.alerts || rule.recordOnDetect)) continue
+                val label = rule.label?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: continue
+                add(label)
+                members[label]?.forEach { add(it.trim().lowercase(Locale.ROOT)) }
             }
         }
     }
