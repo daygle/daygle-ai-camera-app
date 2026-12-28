@@ -36,6 +36,21 @@ data class LibraryQuery(
     val q: String? get() = query?.trim()?.takeIf { it.isNotEmpty() }
 }
 
+/**
+ * Whether the server filters AI tags apart from detected objects. A failed
+ * [facets] request (null) says nothing about a server that has [known] answered.
+ */
+fun serverFiltersTagsApart(known: Boolean?, facets: LibraryFacets?): Boolean =
+    facets?.let { it.aiTags != null } ?: known ?: false
+
+/**
+ * The query as the server takes it: an older one ([tagsApart] false) has no
+ * parameter for a tag and takes it as the label. Until it has answered (null)
+ * it is taken for a current one; an older server ignores what it does not know.
+ */
+fun LibraryQuery.forServer(tagsApart: Boolean?): LibraryQuery =
+    if (tagsApart == false) copy(label = aiTag ?: label, aiTag = null) else copy(detectedOnly = true)
+
 /** The Events AI Check filter's per-detection options (the server's `ai_check`). */
 enum class DetectionVerdictFilter(val queryValue: String, val label: String) {
     CONFIRMED("object_confirmed", "AI Confirmed Object"),

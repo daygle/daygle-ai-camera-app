@@ -14,6 +14,8 @@ import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.FaceFacets
 import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.LibraryFacets
+import com.daygle.aicamera.data.model.forServer
+import com.daygle.aicamera.data.model.serverFiltersTagsApart
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.metadataLabel
@@ -136,9 +138,7 @@ data class SnapshotsReady(
 
     val availableObjectLabels: List<String> by lazy { availableLabels.filter { !isSoundLabel(it) } }
     val availableSoundLabels: List<String> by lazy { availableLabels.filter { isSoundLabel(it) } }
-    /** The chosen AI tag; servers without a tag filter of their own take it as the label. */
-    val selectedAiTag: String?
-        get() = if (facets?.aiTags != null) filter.aiTag else filter.selectedLabels.firstOrNull()
+    val selectedAiTag: String? get() = filter.aiTag
     val availableGroups: List<GroupFacet> get() = facets?.groups.orEmpty()
     val faceFacets: FaceFacets? get() = facets?.faces
 }
@@ -163,6 +163,9 @@ class SnapshotsViewModel @Inject constructor(
     private val todayWindow = TodayWindow()
     private var cameras: List<Camera> = emptyList()
     private var facets: LibraryFacets? = null
+
+    /** Whether the server filters AI tags apart from detected objects; null until it has answered. */
+    private var tagsApart: Boolean? = null
 
     private val pager = LibraryPager<Event>(viewModelScope, idOf = { it.id }) { publish() }
 
@@ -223,7 +226,7 @@ class SnapshotsViewModel @Inject constructor(
     }
 
     private fun reloadSnapshots() {
-        val query = filter.toQuery()
+        val query = filter.toQuery().forServer(tagsApart)
         pager.reload({ cursor -> repository.snapshotsPage(query, cursor) })
     }
 
@@ -233,6 +236,14 @@ class SnapshotsViewModel @Inject constructor(
         facetsJob?.cancel()
         facetsJob = viewModelScope.launch {
             facets = repository.libraryFacets("snapshots", since, until).getOrNull()
+            val assumed = tagsApart ?: true
+            val apart = serverFiltersTagsApart(tagsApart, facets)
+            tagsApart = apart
+            if (apart != assumed && (filter.aiTag != null || filter.selectedLabels.isNotEmpty())) {
+                // One choice at a time on an older server; the tag is the one it can take as the label.
+                if (!apart && filter.aiTag != null) filter = filter.copy(selectedLabels = emptySet())
+                reloadSnapshots()
+            }
             publish()
         }
     }
@@ -270,12 +281,14 @@ class SnapshotsViewModel @Inject constructor(
     }
 
     fun toggleLabel(label: String) = updateFilter {
-        it.copy(selectedLabels = if (label in it.selectedLabels) emptySet() else setOf(label))
+        it.copy(selectedLabels = if (label in it.selectedLabels) emptySet() else setOf(label), aiTag = it.aiTag.takeIf { tagsApart != false })
     }
 
     fun toggleAiTag(tag: String) {
-        if (facets?.aiTags == null) return toggleLabel(tag)
-        updateFilter { it.copy(aiTag = if (tag == it.aiTag) null else tag) }
+        updateFilter {
+            val chosen = if (tag == it.aiTag) null else tag
+            it.copy(aiTag = chosen, selectedLabels = if (tagsApart == false) emptySet() else it.selectedLabels)
+        }
     }
 
     fun setFace(face: String?) = updateFilter { it.copy(face = face) }

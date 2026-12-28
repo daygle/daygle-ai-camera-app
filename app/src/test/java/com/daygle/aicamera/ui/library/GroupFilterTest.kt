@@ -2,12 +2,15 @@ package com.daygle.aicamera.ui.library
 
 import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.model.LibraryFacets
+import com.daygle.aicamera.data.model.forServer
+import com.daygle.aicamera.data.model.serverFiltersTagsApart
 import com.daygle.aicamera.ui.events.EventsFilter
 import com.daygle.aicamera.ui.events.EventsReady
 import com.daygle.aicamera.ui.recordings.RecordingsFilter
 import com.daygle.aicamera.ui.snapshots.SnapshotsFilter
 import com.daygle.aicamera.ui.snapshots.SnapshotsReady
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,11 +72,32 @@ class GroupFilterTest {
     @Test
     fun anOlderServerStillTakesATagAsTheLabel() {
         val facets = facets("""{"labels": [{"value": "cat", "count": 2}, {"value": "bowl", "count": 1, "ai": true}]}""")
-        val ready = SnapshotsReady(
-            snapshots = emptyList(), filtered = emptyList(),
-            filter = SnapshotsFilter(selectedLabels = setOf("bowl")), facets = facets,
-        )
+        val filter = SnapshotsFilter(aiTag = "bowl")
+        val ready = SnapshotsReady(snapshots = emptyList(), filtered = emptyList(), filter = filter, facets = facets)
         assertEquals(listOf("bowl"), ready.availableAiTags)
         assertEquals("bowl", ready.selectedAiTag)
+
+        val query = filter.toQuery().forServer(serverFiltersTagsApart(null, facets))
+        assertEquals("bowl", query.label)
+        assertNull(query.aiTag)
+        assertFalse(query.detectedOnly)
+    }
+
+    @Test
+    fun aTagChosenBeforeTheOptionsArriveIsSentAsATag() {
+        for (known in listOf(null, true)) {
+            val query = RecordingsFilter(aiTag = "cat").toQuery().forServer(known)
+            assertEquals("cat", query.aiTag)
+            assertNull(query.label)
+            assertTrue(query.detectedOnly)
+        }
+    }
+
+    @Test
+    fun aFailedRequestDoesNotMakeAServerAnOlderOne() {
+        assertTrue(serverFiltersTagsApart(null, facets("""{"ai_tags": []}""")))
+        assertTrue(serverFiltersTagsApart(true, null))
+        assertFalse(serverFiltersTagsApart(null, null))
+        assertFalse(serverFiltersTagsApart(true, facets("{}")))
     }
 }
