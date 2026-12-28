@@ -12,7 +12,10 @@ import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.LibraryFacets
+import com.daygle.aicamera.data.model.forServer
+import com.daygle.aicamera.data.model.serverFiltersTagsApart
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.metadataLabel
@@ -55,6 +58,8 @@ data class SnapshotsFilter(
     val selectedCameras: Set<String> = emptySet(),
     val selectedTriggerTypes: Set<String> = emptySet(),
     val selectedLabels: Set<String> = emptySet(),
+    /** What the AI model named; combines with [selectedLabels]. */
+    val aiTag: String? = null,
     val face: String? = null,
     /** Hide false positives, or show only them; null = all. */
     val falsePositive: FalsePositiveFilter? = null,
@@ -70,6 +75,7 @@ data class SnapshotsFilter(
         count += selectedCameras.size
         count += selectedTriggerTypes.size
         count += selectedLabels.size
+        if (aiTag != null) count++
         if (face != null) count++
         if (falsePositive != null) count++
         return count
@@ -81,6 +87,7 @@ data class SnapshotsFilter(
         until = endOfDayIso(dateEnd).takeUnless { isIdQuery(query) },
         cameraId = selectedCameras.firstOrNull(),
         label = selectedLabels.firstOrNull(),
+        aiTag = aiTag,
         face = face,
         oldestFirst = sortOrder == SnapshotsSortOrder.OLDEST,
         falsePositive = falsePositive,
@@ -124,12 +131,15 @@ data class SnapshotsReady(
 
     /** Objects the AI model tagged on snapshots, apart from detector labels. */
     val availableAiTags: List<String> by lazy {
-        facets?.labels?.filter { it.ai }?.map { it.value }
+        facets?.aiTags?.map { it.value }
+            ?: facets?.labels?.filter { it.ai }?.map { it.value }
             ?: snapshots.flatMap { it.aiDescription()?.tags.orEmpty() }.distinct().filter { it !in availableLabels }.sorted()
     }
 
     val availableObjectLabels: List<String> by lazy { availableLabels.filter { !isSoundLabel(it) } }
     val availableSoundLabels: List<String> by lazy { availableLabels.filter { isSoundLabel(it) } }
+    val selectedAiTag: String? get() = filter.aiTag
+    val availableGroups: List<GroupFacet> get() = facets?.groups.orEmpty()
     val faceFacets: FaceFacets? get() = facets?.faces
 }
 
@@ -153,6 +163,9 @@ class SnapshotsViewModel @Inject constructor(
     private val todayWindow = TodayWindow()
     private var cameras: List<Camera> = emptyList()
     private var facets: LibraryFacets? = null
+
+    /** Whether the server filters AI tags apart from detected objects; null until it has answered. */
+    private var tagsApart: Boolean? = null
 
     private val pager = LibraryPager<Event>(viewModelScope, idOf = { it.id }) { publish() }
 
@@ -190,14 +203,30 @@ class SnapshotsViewModel @Inject constructor(
 
     fun loadMore() = pager.loadMore()
 
+    /** True while the screen is resumed; clips being prepared are only re-checked then. */
+    private var visible = false
+
     /** The screen resumed: a list showing "today" moves on to the new day. */
     fun onScreenResumed() {
-        val today = todayWindow.rolledOver(filter.dateStart, filter.dateEnd) ?: return
-        setDateRange(today, today)
+        visible = true
+        val today = todayWindow.rolledOver(filter.dateStart, filter.dateEnd)
+        if (today != null) setDateRange(today, today) else refreshPreparing()
+    }
+
+    /** The screen paused: stop re-checking. */
+    fun onScreenPaused() {
+        visible = false
+        pager.cancelStaleRefresh()
+    }
+
+    /** Re-check snapshots whose clip the server is still writing, so Play enables itself (as Events does). */
+    private fun refreshPreparing() {
+        if (!visible) return
+        pager.refreshStale(isStale = { it.recordingPreparing }, fetchOne = repository::event)
     }
 
     private fun reloadSnapshots() {
-        val query = filter.toQuery()
+        val query = filter.toQuery().forServer(tagsApart)
         pager.reload({ cursor -> repository.snapshotsPage(query, cursor) })
     }
 
@@ -207,6 +236,14 @@ class SnapshotsViewModel @Inject constructor(
         facetsJob?.cancel()
         facetsJob = viewModelScope.launch {
             facets = repository.libraryFacets("snapshots", since, until).getOrNull()
+            val assumed = tagsApart ?: true
+            val apart = serverFiltersTagsApart(tagsApart, facets)
+            tagsApart = apart
+            if (apart != assumed && (filter.aiTag != null || filter.selectedLabels.isNotEmpty())) {
+                // One choice at a time on an older server; the tag is the one it can take as the label.
+                if (!apart && filter.aiTag != null) filter = filter.copy(selectedLabels = emptySet())
+                reloadSnapshots()
+            }
             publish()
         }
     }
@@ -244,7 +281,14 @@ class SnapshotsViewModel @Inject constructor(
     }
 
     fun toggleLabel(label: String) = updateFilter {
-        it.copy(selectedLabels = if (label in it.selectedLabels) emptySet() else setOf(label))
+        it.copy(selectedLabels = if (label in it.selectedLabels) emptySet() else setOf(label), aiTag = it.aiTag.takeIf { tagsApart != false })
+    }
+
+    fun toggleAiTag(tag: String) {
+        updateFilter {
+            val chosen = if (tag == it.aiTag) null else tag
+            it.copy(aiTag = chosen, selectedLabels = if (tagsApart == false) emptySet() else it.selectedLabels)
+        }
     }
 
     fun setFace(face: String?) = updateFilter { it.copy(face = face) }
@@ -315,7 +359,10 @@ class SnapshotsViewModel @Inject constructor(
                 facets = facets,
             )
         )
-        if (!page.initialLoading && !page.refreshing) pager.fillTo(filtered.size)
+        if (!page.initialLoading && !page.refreshing) {
+            pager.fillTo(filtered.size)
+            refreshPreparing()
+        }
     }
 
     private companion object {

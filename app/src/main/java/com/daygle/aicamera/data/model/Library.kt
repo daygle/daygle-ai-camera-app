@@ -14,6 +14,10 @@ data class LibraryQuery(
     val until: String? = null,
     val cameraId: String? = null,
     val label: String? = null,
+    /** Recordings only: match [label] against detections alone, not AI tags too (`label_source`). */
+    val detectedOnly: Boolean = false,
+    /** What the AI model named, whatever the detector called it (`ai_tag`). */
+    val aiTag: String? = null,
     /** `any`, `unknown`, `id:<person_id>` or `name:<name>`. */
     val face: String? = null,
     val alertedOnly: Boolean = false,
@@ -32,6 +36,21 @@ data class LibraryQuery(
     val q: String? get() = query?.trim()?.takeIf { it.isNotEmpty() }
 }
 
+/**
+ * Whether the server filters AI tags apart from detected objects. A failed
+ * [facets] request (null) says nothing about a server that has [known] answered.
+ */
+fun serverFiltersTagsApart(known: Boolean?, facets: LibraryFacets?): Boolean =
+    facets?.let { it.aiTags != null } ?: known ?: false
+
+/**
+ * The query as the server takes it: an older one ([tagsApart] false) has no
+ * parameter for a tag and takes it as the label. Until it has answered (null)
+ * it is taken for a current one; an older server ignores what it does not know.
+ */
+fun LibraryQuery.forServer(tagsApart: Boolean?): LibraryQuery =
+    if (tagsApart == false) copy(label = aiTag ?: label, aiTag = null) else copy(detectedOnly = true)
+
 /** The Events AI Check filter's per-detection options (the server's `ai_check`). */
 enum class DetectionVerdictFilter(val queryValue: String, val label: String) {
     CONFIRMED("object_confirmed", "AI Confirmed Object"),
@@ -44,11 +63,37 @@ enum class FalsePositiveFilter(val queryValue: String, val label: String) {
     ONLY("only", "Only False Positives"),
 }
 
-/** `GET /api/library/facets`: Label and Face options for the selected time window. */
+/** `GET /api/library/facets`: Label, object group, AI tag and Face options for the selected time window. */
 @Serializable
 data class LibraryFacets(
     val labels: List<LabelFacet> = emptyList(),
+    /** Object groups with something in the window; empty on servers that can't filter by group. */
+    val groups: List<GroupFacet> = emptyList(),
+    /**
+     * AI tags, which filter apart from [labels]. Null on older servers, which
+     * take a tag as the label instead (and on recordings list it there).
+     */
+    @SerialName("ai_tags") val aiTags: List<AiTagFacet>? = null,
     val faces: FaceFacets = FaceFacets(),
+)
+
+/** One of the server's object groups, such as "animal" for cats, dogs and birds. */
+@Serializable
+data class GroupFacet(
+    val value: String = "",
+    val count: Int = 0,
+) {
+    /**
+     * What the `label` parameter takes for the whole group. The prefix keeps it
+     * apart from an object or AI tag with the same name.
+     */
+    val filterValue: String get() = "group:$value"
+}
+
+@Serializable
+data class AiTagFacet(
+    val value: String = "",
+    val count: Int = 0,
 )
 
 @Serializable

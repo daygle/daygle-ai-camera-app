@@ -10,7 +10,10 @@ import com.daygle.aicamera.data.model.AiVerdict
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.LibraryFacets
+import com.daygle.aicamera.data.model.forServer
+import com.daygle.aicamera.data.model.serverFiltersTagsApart
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.SearchInterpretation
 import com.daygle.aicamera.data.model.aiDescription
@@ -57,6 +60,8 @@ data class EventsFilter(
     val selectedCameras: Set<String> = emptySet(),
     val selectedTriggerTypes: Set<String> = emptySet(),
     val selectedLabels: Set<String> = emptySet(),
+    /** What the AI model named; combines with [selectedLabels]. */
+    val aiTag: String? = null,
     val face: String? = null,
     val alertedOnly: Boolean = false,
     /** AI verification verdict to show (Verified, Filtered or Unverified); null = any. */
@@ -77,6 +82,7 @@ data class EventsFilter(
         count += selectedCameras.size
         count += selectedTriggerTypes.size
         count += selectedLabels.size
+        if (aiTag != null) count++
         if (face != null) count++
         if (alertedOnly) count++
         if (aiCheck != null) count++
@@ -91,6 +97,7 @@ data class EventsFilter(
         until = endOfDayIso(dateEnd).takeUnless { isIdQuery(query) },
         cameraId = selectedCameras.firstOrNull(),
         label = selectedLabels.firstOrNull(),
+        aiTag = aiTag,
         face = face,
         alertedOnly = alertedOnly,
         oldestFirst = sortOrder == EventsSortOrder.OLDEST,
@@ -152,12 +159,15 @@ data class EventsReady(
 
     /** Objects the AI model tagged that the detector did not label. */
     val availableAiTags: List<String> by lazy {
-        facets?.labels?.filter { it.ai }?.map { it.value }
+        facets?.aiTags?.map { it.value }
+            ?: facets?.labels?.filter { it.ai }?.map { it.value }
             ?: events.flatMap { it.aiDescription()?.tags.orEmpty() }.distinct().sorted()
     }
 
     val availableObjectLabels by lazy { availableLabels.filter { !isSoundLabel(it) } }
     val availableSoundLabels by lazy { availableLabels.filter { isSoundLabel(it) } }
+    val selectedAiTag: String? get() = filter.aiTag
+    val availableGroups: List<GroupFacet> get() = facets?.groups.orEmpty()
     val faceFacets: FaceFacets? get() = facets?.faces
 }
 
@@ -177,6 +187,9 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
     private val todayWindow = TodayWindow()
     private var cameras: List<Camera> = emptyList()
     private var facets: LibraryFacets? = null
+
+    /** Whether the server filters AI tags apart from detected objects; null until it has answered. */
+    private var tagsApart: Boolean? = null
     private var aiSearch: AiSearchState? = null
 
     private val pager = LibraryPager<Event>(viewModelScope, idOf = { it.id }) { publish() }
@@ -262,7 +275,7 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
     }
 
     private fun reloadEvents() {
-        val query = filter.toQuery()
+        val query = filter.toQuery().forServer(tagsApart)
         pager.reload({ cursor -> repository.eventsPage(query, cursor) })
     }
 
@@ -274,6 +287,14 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
             // Older servers have no facets endpoint: the sheet then lists the
             // labels seen in the loaded events instead.
             facets = repository.libraryFacets("events", since, until).getOrNull()
+            val assumed = tagsApart ?: true
+            val apart = serverFiltersTagsApart(tagsApart, facets)
+            tagsApart = apart
+            if (apart != assumed && (filter.aiTag != null || filter.selectedLabels.isNotEmpty())) {
+                // One choice at a time on an older server; the tag is the one it can take as the label.
+                if (!apart && filter.aiTag != null) filter = filter.copy(selectedLabels = emptySet())
+                reloadEvents()
+            }
             publish()
         }
     }
@@ -311,7 +332,14 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
     }
 
     fun toggleLabel(label: String) = updateFilter {
-        it.copy(selectedLabels = if (label in it.selectedLabels) emptySet() else setOf(label))
+        it.copy(selectedLabels = if (label in it.selectedLabels) emptySet() else setOf(label), aiTag = it.aiTag.takeIf { tagsApart != false })
+    }
+
+    fun toggleAiTag(tag: String) {
+        updateFilter {
+            val chosen = if (tag == it.aiTag) null else tag
+            it.copy(aiTag = chosen, selectedLabels = if (tagsApart == false) emptySet() else it.selectedLabels)
+        }
     }
 
     fun setFace(face: String?) = updateFilter { it.copy(face = face) }

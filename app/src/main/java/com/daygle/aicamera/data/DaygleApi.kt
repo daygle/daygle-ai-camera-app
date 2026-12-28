@@ -73,6 +73,7 @@ interface DaygleApi {
         @Query("ai_check") aiCheck: String? = null,
         /** `hide` or `only` false positives (older servers ignore it). */
         @Query("false_positive") falsePositive: String? = null,
+        @Query("ai_tag") aiTag: String? = null,
     ): Page<Event>
 
     /** One event with its detections, alert and metadata (AI description, faces). */
@@ -93,6 +94,7 @@ interface DaygleApi {
         @Query("face") face: String? = null,
         @Query("sort") sort: String? = null,
         @Query("false_positive") falsePositive: String? = null,
+        @Query("ai_tag") aiTag: String? = null,
     ): Page<Event>
 
     /**
@@ -124,6 +126,9 @@ interface DaygleApi {
         @Query("sort") sort: String? = null,
         @Query("false_positive") falsePositive: String? = null,
         @Query("saved_only") savedOnly: Boolean? = null,
+        @Query("ai_tag") aiTag: String? = null,
+        /** `detected`: match `label` against detections alone, not AI tags too. */
+        @Query("label_source") labelSource: String? = null,
     ): Page<Recording>
 
     @PUT("api/recordings/{id}/saved")

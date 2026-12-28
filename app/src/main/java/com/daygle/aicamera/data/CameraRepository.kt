@@ -183,6 +183,7 @@ class CameraRepository(
                 sort = query.sort,
                 aiCheck = query.objectCheck?.queryValue ?: query.aiCheck?.queryValue,
                 falsePositive = query.falsePositive?.queryValue,
+                aiTag = query.aiTag,
             )
         }
 
@@ -207,6 +208,7 @@ class CameraRepository(
                     face = query.face,
                     sort = query.sort,
                     falsePositive = query.falsePositive?.queryValue,
+                    aiTag = query.aiTag,
                 )
             } catch (e: HttpException) {
                 if (e.code() != 404) throw e
@@ -223,6 +225,7 @@ class CameraRepository(
                     face = query.face,
                     sort = query.sort,
                     falsePositive = query.falsePositive?.queryValue,
+                    aiTag = query.aiTag,
                 )
                 page.copy(items = page.items.filter { it.hasSnapshot || !it.snapshotPath.isNullOrBlank() })
             }
@@ -247,7 +250,9 @@ class CameraRepository(
                 face = query.face,
                 sort = query.sort,
                 falsePositive = query.falsePositive?.queryValue,
+                aiTag = query.aiTag,
                 savedOnly = true.takeIf { savedOnly },
+                labelSource = "detected".takeIf { query.detectedOnly && query.label != null },
             )
             // Older servers ignore saved_only and omit is_saved. End the
             // Saved Videos list instead of showing or paging their ordinary clips.

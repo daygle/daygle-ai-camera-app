@@ -161,6 +161,7 @@ private fun ClipsScreen(
                 )
             }
             ClipsTab.Snapshots -> SnapshotsScreen(
+                onPlayRecording = onOpenRecording,
                 modifier = Modifier.fillMaxSize(),
             )
         }

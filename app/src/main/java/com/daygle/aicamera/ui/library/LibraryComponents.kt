@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
@@ -36,8 +39,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.daygle.aicamera.data.model.FaceFacets
 import com.daygle.aicamera.data.model.FalsePositiveFilter
+import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.ui.datePickerDate
 import com.daygle.aicamera.ui.datePickerMillis
+import com.daygle.aicamera.ui.formatEventLabel
 import java.time.LocalDate
 
 /**
@@ -175,6 +180,46 @@ internal fun FalsePositiveFilterChips(
         onClick = { onSelect(it.takeIf { option -> option != selected }) },
         label = { it.label },
     )
+}
+
+/**
+ * The Object Groups section: one chip per group, which lists every object in
+ * it. A group shares the single label choice with the object and sound chips.
+ * Hidden when the window holds none, or the server can't filter by group.
+ */
+@Composable
+internal fun GroupFilterSection(
+    groups: List<GroupFacet>,
+    selectedLabels: Set<String>,
+    onToggle: (String) -> Unit,
+) {
+    if (groups.isEmpty()) return
+    FilterSection(title = "Object Groups", icon = Icons.Filled.Category) {
+        FilterChips(
+            options = groups,
+            isSelected = { it.filterValue in selectedLabels },
+            onClick = { onToggle(it.filterValue) },
+            label = { formatEventLabel(it.value) },
+        )
+    }
+}
+
+/** The AI Tags section (single choice): what the AI model named, apart from what was detected. */
+@Composable
+internal fun AiTagFilterSection(
+    tags: List<String>,
+    selected: String?,
+    onToggle: (String) -> Unit,
+) {
+    if (tags.isEmpty()) return
+    FilterSection(title = "AI Tags", icon = Icons.Filled.AutoAwesome) {
+        FilterChips(
+            options = tags,
+            isSelected = { it == selected },
+            onClick = onToggle,
+            label = ::formatEventLabel,
+        )
+    }
 }
 
 /**

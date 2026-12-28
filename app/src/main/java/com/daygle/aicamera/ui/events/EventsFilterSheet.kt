@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.Face
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.daygle.aicamera.data.model.AiVerdict
 import com.daygle.aicamera.data.model.DetectionVerdictFilter
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.ui.components.aiVerdictIcon
 import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.library.ChipRow
@@ -51,6 +51,8 @@ import com.daygle.aicamera.ui.library.FaceFilterChips
 import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
 import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
+import com.daygle.aicamera.ui.library.AiTagFilterSection
+import com.daygle.aicamera.ui.library.GroupFilterSection
 import com.daygle.aicamera.ui.library.LibraryFilterChip
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,9 +62,11 @@ internal fun EventsFilterSheet(
     availableModes: List<String>,
     availableTriggerTypes: List<String>,
     availableSources: List<String>,
+    availableGroups: List<GroupFacet>,
     availableObjectLabels: List<String>,
     availableSoundLabels: List<String>,
     availableAiTags: List<String> = emptyList(),
+    selectedAiTag: String? = null,
     faceFacets: FaceFacets? = null,
     cameraMap: Map<String, String>,
     onDismiss: () -> Unit,
@@ -203,7 +207,9 @@ internal fun EventsFilterSheet(
                 }
             }
 
-            // Labels
+            // Labels: whole groups first, then single objects
+            GroupFilterSection(availableGroups, state.selectedLabels, viewModel::toggleLabel)
+
             if (availableObjectLabels.isNotEmpty()) {
                 FilterSection(title = "Object Detections", icon = Icons.Filled.FilterList) {
                     FilterChips(
@@ -232,16 +238,7 @@ internal fun EventsFilterSheet(
                 }
             }
 
-            if (availableAiTags.isNotEmpty()) {
-                FilterSection(title = "AI Tags", icon = Icons.Filled.AutoAwesome) {
-                    FilterChips(
-                        options = availableAiTags,
-                        isSelected = { it in state.selectedLabels },
-                        onClick = viewModel::toggleLabel,
-                        label = ::formatEventLabel,
-                    )
-                }
-            }
+            AiTagFilterSection(availableAiTags, selectedAiTag, viewModel::toggleAiTag)
 
             Button(
                 onClick = onDismiss,
