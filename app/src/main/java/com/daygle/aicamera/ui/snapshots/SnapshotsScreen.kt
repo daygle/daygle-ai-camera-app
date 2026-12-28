@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -37,7 +36,9 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
@@ -91,6 +92,7 @@ import com.daygle.aicamera.R
 import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.aiVerification
 import com.daygle.aicamera.data.model.faceIdentities
@@ -118,6 +120,8 @@ import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
 import com.daygle.aicamera.ui.library.FalsePositiveMessages
 import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
+import com.daygle.aicamera.ui.library.AiTagFilterSection
+import com.daygle.aicamera.ui.library.GroupFilterSection
 import com.daygle.aicamera.ui.library.LoadMoreEffect
 import com.daygle.aicamera.ui.library.PagingFooter
 import com.daygle.aicamera.ui.library.emptyListMessage
@@ -128,11 +132,12 @@ import kotlinx.serialization.json.doubleOrNull
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SnapshotsScreen(
+    onPlayRecording: (Int) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SnapshotsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(onPause = {}, onResume = viewModel::onScreenResumed)
+    LifecycleResumeEffect(onPause = viewModel::onScreenPaused, onResume = viewModel::onScreenResumed)
     var openEventId by remember { mutableStateOf<Int?>(null) }
     var showFilterSheet by remember { mutableStateOf(false) }
     val canMark by viewModel.falsePositives.canMark.collectAsStateWithLifecycle()
@@ -147,6 +152,11 @@ fun SnapshotsScreen(
             cameraNames = (state as? SnapshotsUiState.Ready)?.data?.cameras
                 ?.associate { it.id to it.displayName }.orEmpty(),
             onDismiss = { openEventId = null },
+            // Close the snapshot first, so its window is not left over the player.
+            onPlayRecording = { recordingId ->
+                openEventId = null
+                onPlayRecording(recordingId)
+            },
             onDownload = {
                 url?.let {
                     val fileName = "snapshot-$eventId.jpg"
@@ -165,9 +175,11 @@ fun SnapshotsScreen(
             availableModes = (state as? SnapshotsUiState.Ready)?.data?.availableModes ?: emptyList(),
             availableSources = (state as? SnapshotsUiState.Ready)?.data?.availableSources ?: emptyList(),
             availableTriggerTypes = (state as? SnapshotsUiState.Ready)?.data?.availableTriggerTypes ?: emptyList(),
+            availableGroups = (state as? SnapshotsUiState.Ready)?.data?.availableGroups ?: emptyList(),
             availableObjectLabels = (state as? SnapshotsUiState.Ready)?.data?.availableObjectLabels ?: emptyList(),
             availableSoundLabels = (state as? SnapshotsUiState.Ready)?.data?.availableSoundLabels ?: emptyList(),
             availableAiTags = (state as? SnapshotsUiState.Ready)?.data?.availableAiTags ?: emptyList(),
+            selectedAiTag = (state as? SnapshotsUiState.Ready)?.data?.selectedAiTag,
             faceFacets = (state as? SnapshotsUiState.Ready)?.data?.faceFacets,
             cameraMap = (state as? SnapshotsUiState.Ready)?.data?.cameras?.associate { it.id to it.displayName } ?: emptyMap(),
             onDismiss = { showFilterSheet = false },
@@ -333,6 +345,7 @@ fun SnapshotsScreen(
                                     cameraNames = cameraNames,
                                     url = eventUrl,
                                     onClick = { openEventId = event.id },
+                                    onPlayRecording = onPlayRecording,
                                 )
                             }
                             item(key = "paging-footer") {
@@ -358,9 +371,11 @@ private fun SnapshotsFilterSheet(
     availableModes: List<String>,
     availableSources: List<String>,
     availableTriggerTypes: List<String>,
+    availableGroups: List<GroupFacet>,
     availableObjectLabels: List<String>,
     availableSoundLabels: List<String>,
     availableAiTags: List<String>,
+    selectedAiTag: String?,
     faceFacets: FaceFacets?,
     cameraMap: Map<String, String>,
     onDismiss: () -> Unit,
@@ -459,6 +474,8 @@ private fun SnapshotsFilterSheet(
                 }
             }
 
+            GroupFilterSection(availableGroups, state.selectedLabels, viewModel::toggleLabel)
+
             if (availableObjectLabels.isNotEmpty()) {
                 FilterSection(title = "Object Detections", icon = Icons.Filled.FilterList) {
                     FilterChips(
@@ -487,16 +504,7 @@ private fun SnapshotsFilterSheet(
                 }
             }
 
-            if (availableAiTags.isNotEmpty()) {
-                FilterSection(title = "AI Tags", icon = Icons.Filled.AutoAwesome) {
-                    FilterChips(
-                        options = availableAiTags,
-                        isSelected = { it in state.selectedLabels },
-                        onClick = viewModel::toggleLabel,
-                        label = ::formatEventLabel,
-                    )
-                }
-            }
+            AiTagFilterSection(availableAiTags, selectedAiTag, viewModel::toggleAiTag)
 
             Button(
                 onClick = onDismiss,
@@ -515,6 +523,7 @@ private fun SnapshotRow(
     cameraNames: Map<String, String>,
     url: String?,
     onClick: () -> Unit,
+    onPlayRecording: (Int) -> Unit,
 ) {
     Card(
         onClick = onClick,
@@ -622,9 +631,9 @@ private fun SnapshotRow(
                 )
                 AiDescriptionText(description?.text)
             }
-            // Action buttons
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // View snapshot button
+            // Action buttons, stacked so the text beside the thumbnail keeps its width
+            // (each circle draws 48 dp around its 40 dp, so this leaves 8 dp between them)
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 IconButton(
                     onClick = onClick,
                     modifier = Modifier
@@ -637,6 +646,28 @@ private fun SnapshotRow(
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(20.dp)
                     )
+                }
+                event.playableRecordingId?.let { recordingId ->
+                    val preparing = event.recordingPreparing
+                    IconButton(
+                        onClick = { onPlayRecording(recordingId) },
+                        enabled = !preparing,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(
+                                if (preparing) MaterialTheme.colorScheme.surfaceVariant
+                                else MaterialTheme.colorScheme.primaryContainer,
+                                CircleShape,
+                            ),
+                    ) {
+                        Icon(
+                            if (preparing) Icons.Filled.HourglassTop else Icons.Filled.PlayArrow,
+                            contentDescription = if (preparing) "Preparing Recording" else "Play Recording",
+                            tint = if (preparing) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -676,6 +707,7 @@ private fun SnapshotDialog(
     event: Event?,
     cameraNames: Map<String, String>,
     onDismiss: () -> Unit,
+    onPlayRecording: (Int) -> Unit,
     onDownload: () -> Unit,
     canMarkFalsePositive: Boolean = false,
     marking: Boolean = false,
@@ -709,6 +741,15 @@ private fun SnapshotDialog(
                             }
                         },
                         actions = {
+                            event?.playableRecordingId?.let { recordingId ->
+                                val preparing = event.recordingPreparing
+                                IconButton(onClick = { onPlayRecording(recordingId) }, enabled = !preparing) {
+                                    Icon(
+                                        if (preparing) Icons.Filled.HourglassTop else Icons.Filled.PlayArrow,
+                                        contentDescription = if (preparing) "Preparing Recording" else "Play Recording",
+                                    )
+                                }
+                            }
                             if (url != null) {
                                 IconButton(onClick = onDownload) {
                                     Icon(Icons.Filled.Download, contentDescription = "Download")

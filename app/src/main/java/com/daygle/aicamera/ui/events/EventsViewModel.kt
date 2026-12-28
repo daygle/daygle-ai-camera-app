@@ -10,6 +10,7 @@ import com.daygle.aicamera.data.model.AiVerdict
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.SearchInterpretation
@@ -57,6 +58,8 @@ data class EventsFilter(
     val selectedCameras: Set<String> = emptySet(),
     val selectedTriggerTypes: Set<String> = emptySet(),
     val selectedLabels: Set<String> = emptySet(),
+    /** What the AI model named; combines with [selectedLabels]. */
+    val aiTag: String? = null,
     val face: String? = null,
     val alertedOnly: Boolean = false,
     /** AI verification verdict to show (Verified, Filtered or Unverified); null = any. */
@@ -77,6 +80,7 @@ data class EventsFilter(
         count += selectedCameras.size
         count += selectedTriggerTypes.size
         count += selectedLabels.size
+        if (aiTag != null) count++
         if (face != null) count++
         if (alertedOnly) count++
         if (aiCheck != null) count++
@@ -91,6 +95,7 @@ data class EventsFilter(
         until = endOfDayIso(dateEnd).takeUnless { isIdQuery(query) },
         cameraId = selectedCameras.firstOrNull(),
         label = selectedLabels.firstOrNull(),
+        aiTag = aiTag,
         face = face,
         alertedOnly = alertedOnly,
         oldestFirst = sortOrder == EventsSortOrder.OLDEST,
@@ -152,12 +157,17 @@ data class EventsReady(
 
     /** Objects the AI model tagged that the detector did not label. */
     val availableAiTags: List<String> by lazy {
-        facets?.labels?.filter { it.ai }?.map { it.value }
+        facets?.aiTags?.map { it.value }
+            ?: facets?.labels?.filter { it.ai }?.map { it.value }
             ?: events.flatMap { it.aiDescription()?.tags.orEmpty() }.distinct().sorted()
     }
 
     val availableObjectLabels by lazy { availableLabels.filter { !isSoundLabel(it) } }
     val availableSoundLabels by lazy { availableLabels.filter { isSoundLabel(it) } }
+    /** The chosen AI tag; servers without a tag filter of their own take it as the label. */
+    val selectedAiTag: String?
+        get() = if (facets?.aiTags != null) filter.aiTag else filter.selectedLabels.firstOrNull()
+    val availableGroups: List<GroupFacet> get() = facets?.groups.orEmpty()
     val faceFacets: FaceFacets? get() = facets?.faces
 }
 
@@ -312,6 +322,11 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
 
     fun toggleLabel(label: String) = updateFilter {
         it.copy(selectedLabels = if (label in it.selectedLabels) emptySet() else setOf(label))
+    }
+
+    fun toggleAiTag(tag: String) {
+        if (facets?.aiTags == null) return toggleLabel(tag)
+        updateFilter { it.copy(aiTag = if (tag == it.aiTag) null else tag) }
     }
 
     fun setFace(face: String?) = updateFilter { it.copy(face = face) }

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.Recording
@@ -51,6 +52,8 @@ data class RecordingsFilter(
     val selectedCameras: Set<String> = emptySet(),
     val selectedTriggerTypes: Set<String> = emptySet(),
     val selectedLabels: Set<String> = emptySet(),
+    /** What the AI model named; combines with [selectedLabels]. */
+    val aiTag: String? = null,
     val face: String? = null,
     /** Hide false positives, or show only them; null = all. */
     val falsePositive: FalsePositiveFilter? = null,
@@ -63,6 +66,7 @@ data class RecordingsFilter(
         count += selectedCameras.size
         count += selectedTriggerTypes.size
         count += selectedLabels.size
+        if (aiTag != null) count++
         if (face != null) count++
         if (falsePositive != null) count++
         return count
@@ -74,6 +78,7 @@ data class RecordingsFilter(
         until = endOfDayIso(dateEnd).takeUnless { isIdQuery(query) },
         cameraId = selectedCameras.firstOrNull(),
         label = selectedLabels.firstOrNull(),
+        aiTag = aiTag,
         face = face,
         oldestFirst = sortOrder == SortOrder.OLDEST,
         falsePositive = falsePositive,
@@ -116,12 +121,17 @@ data class RecordingsReady(
 
     /** Objects the AI model tagged on clips, apart from detector labels. */
     val availableAiTags: List<String> by lazy {
-        facets?.labels?.filter { it.ai }?.map { it.value }
+        facets?.aiTags?.map { it.value }
+            ?: facets?.labels?.filter { it.ai }?.map { it.value }
             ?: recordings.flatMap { it.aiTags() }.distinct().filter { it !in availableLabels }.sorted()
     }
 
     val availableObjectLabels: List<String> by lazy { availableLabels.filter { !isSoundLabel(it) } }
     val availableSoundLabels: List<String> by lazy { availableLabels.filter { isSoundLabel(it) } }
+    /** The chosen AI tag; servers without a tag filter of their own take it as the label. */
+    val selectedAiTag: String?
+        get() = if (facets?.aiTags != null) filter.aiTag else filter.selectedLabels.firstOrNull()
+    val availableGroups: List<GroupFacet> get() = facets?.groups.orEmpty()
     val faceFacets: FaceFacets? get() = facets?.faces
 }
 
@@ -243,7 +253,7 @@ class RecordingsViewModel @Inject constructor(
     }
 
     private fun reloadRecordings() {
-        val query = filter.toQuery()
+        val query = filter.toQuery().copy(detectedOnly = facets?.aiTags != null)
         pager.reload({ cursor -> repository.recordingsPage(query, cursor, savedOnly) })
     }
 
@@ -291,6 +301,11 @@ class RecordingsViewModel @Inject constructor(
 
     fun toggleLabel(label: String) = updateFilter {
         it.copy(selectedLabels = if (label in it.selectedLabels) emptySet() else setOf(label))
+    }
+
+    fun toggleAiTag(tag: String) {
+        if (facets?.aiTags == null) return toggleLabel(tag)
+        updateFilter { it.copy(aiTag = if (tag == it.aiTag) null else tag) }
     }
 
     fun setFace(face: String?) = updateFilter { it.copy(face = face) }

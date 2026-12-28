@@ -12,6 +12,7 @@ import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.aiDescription
@@ -55,6 +56,8 @@ data class SnapshotsFilter(
     val selectedCameras: Set<String> = emptySet(),
     val selectedTriggerTypes: Set<String> = emptySet(),
     val selectedLabels: Set<String> = emptySet(),
+    /** What the AI model named; combines with [selectedLabels]. */
+    val aiTag: String? = null,
     val face: String? = null,
     /** Hide false positives, or show only them; null = all. */
     val falsePositive: FalsePositiveFilter? = null,
@@ -70,6 +73,7 @@ data class SnapshotsFilter(
         count += selectedCameras.size
         count += selectedTriggerTypes.size
         count += selectedLabels.size
+        if (aiTag != null) count++
         if (face != null) count++
         if (falsePositive != null) count++
         return count
@@ -81,6 +85,7 @@ data class SnapshotsFilter(
         until = endOfDayIso(dateEnd).takeUnless { isIdQuery(query) },
         cameraId = selectedCameras.firstOrNull(),
         label = selectedLabels.firstOrNull(),
+        aiTag = aiTag,
         face = face,
         oldestFirst = sortOrder == SnapshotsSortOrder.OLDEST,
         falsePositive = falsePositive,
@@ -124,12 +129,17 @@ data class SnapshotsReady(
 
     /** Objects the AI model tagged on snapshots, apart from detector labels. */
     val availableAiTags: List<String> by lazy {
-        facets?.labels?.filter { it.ai }?.map { it.value }
+        facets?.aiTags?.map { it.value }
+            ?: facets?.labels?.filter { it.ai }?.map { it.value }
             ?: snapshots.flatMap { it.aiDescription()?.tags.orEmpty() }.distinct().filter { it !in availableLabels }.sorted()
     }
 
     val availableObjectLabels: List<String> by lazy { availableLabels.filter { !isSoundLabel(it) } }
     val availableSoundLabels: List<String> by lazy { availableLabels.filter { isSoundLabel(it) } }
+    /** The chosen AI tag; servers without a tag filter of their own take it as the label. */
+    val selectedAiTag: String?
+        get() = if (facets?.aiTags != null) filter.aiTag else filter.selectedLabels.firstOrNull()
+    val availableGroups: List<GroupFacet> get() = facets?.groups.orEmpty()
     val faceFacets: FaceFacets? get() = facets?.faces
 }
 
@@ -190,10 +200,26 @@ class SnapshotsViewModel @Inject constructor(
 
     fun loadMore() = pager.loadMore()
 
+    /** True while the screen is resumed; clips being prepared are only re-checked then. */
+    private var visible = false
+
     /** The screen resumed: a list showing "today" moves on to the new day. */
     fun onScreenResumed() {
-        val today = todayWindow.rolledOver(filter.dateStart, filter.dateEnd) ?: return
-        setDateRange(today, today)
+        visible = true
+        val today = todayWindow.rolledOver(filter.dateStart, filter.dateEnd)
+        if (today != null) setDateRange(today, today) else refreshPreparing()
+    }
+
+    /** The screen paused: stop re-checking. */
+    fun onScreenPaused() {
+        visible = false
+        pager.cancelStaleRefresh()
+    }
+
+    /** Re-check snapshots whose clip the server is still writing, so Play enables itself (as Events does). */
+    private fun refreshPreparing() {
+        if (!visible) return
+        pager.refreshStale(isStale = { it.recordingPreparing }, fetchOne = repository::event)
     }
 
     private fun reloadSnapshots() {
@@ -245,6 +271,11 @@ class SnapshotsViewModel @Inject constructor(
 
     fun toggleLabel(label: String) = updateFilter {
         it.copy(selectedLabels = if (label in it.selectedLabels) emptySet() else setOf(label))
+    }
+
+    fun toggleAiTag(tag: String) {
+        if (facets?.aiTags == null) return toggleLabel(tag)
+        updateFilter { it.copy(aiTag = if (tag == it.aiTag) null else tag) }
     }
 
     fun setFace(face: String?) = updateFilter { it.copy(face = face) }
@@ -315,7 +346,10 @@ class SnapshotsViewModel @Inject constructor(
                 facets = facets,
             )
         )
-        if (!page.initialLoading && !page.refreshing) pager.fillTo(filtered.size)
+        if (!page.initialLoading && !page.refreshing) {
+            pager.fillTo(filtered.size)
+            refreshPreparing()
+        }
     }
 
     private companion object {

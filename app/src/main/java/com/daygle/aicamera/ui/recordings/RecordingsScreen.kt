@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DoNotDisturbOn
@@ -76,6 +75,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.aiTags
@@ -101,6 +101,8 @@ import com.daygle.aicamera.ui.library.FaceFilterChips
 import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
 import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
+import com.daygle.aicamera.ui.library.AiTagFilterSection
+import com.daygle.aicamera.ui.library.GroupFilterSection
 import com.daygle.aicamera.ui.library.LoadMoreEffect
 import com.daygle.aicamera.ui.library.PagingFooter
 import com.daygle.aicamera.ui.library.emptyListMessage
@@ -130,9 +132,11 @@ fun RecordingsScreen(
             availableModes = (state as? RecordingsUiState.Ready)?.data?.availableModes ?: emptyList(),
             availableCameras = (state as? RecordingsUiState.Ready)?.data?.availableCameras ?: emptyList(),
             availableTriggerTypes = (state as? RecordingsUiState.Ready)?.data?.availableTriggerTypes ?: emptyList(),
+            availableGroups = (state as? RecordingsUiState.Ready)?.data?.availableGroups ?: emptyList(),
             availableObjectLabels = (state as? RecordingsUiState.Ready)?.data?.availableObjectLabels ?: emptyList(),
             availableSoundLabels = (state as? RecordingsUiState.Ready)?.data?.availableSoundLabels ?: emptyList(),
             availableAiTags = (state as? RecordingsUiState.Ready)?.data?.availableAiTags ?: emptyList(),
+            selectedAiTag = (state as? RecordingsUiState.Ready)?.data?.selectedAiTag,
             faceFacets = (state as? RecordingsUiState.Ready)?.data?.faceFacets,
             cameraMap = (state as? RecordingsUiState.Ready)?.data?.cameras?.associate { it.id to it.displayName } ?: emptyMap(),
             onDismiss = { showFilterSheet = false },
@@ -340,9 +344,11 @@ private fun RecordingsFilterSheet(
     availableModes: List<String>,
     availableCameras: List<String>,
     availableTriggerTypes: List<String>,
+    availableGroups: List<GroupFacet>,
     availableObjectLabels: List<String>,
     availableSoundLabels: List<String>,
     availableAiTags: List<String>,
+    selectedAiTag: String?,
     faceFacets: FaceFacets?,
     cameraMap: Map<String, String>,
     onDismiss: () -> Unit,
@@ -446,7 +452,9 @@ private fun RecordingsFilterSheet(
                 }
             }
 
-            // Labels
+            // Labels: whole groups first, then single objects
+            GroupFilterSection(availableGroups, state.selectedLabels, viewModel::toggleLabel)
+
             if (availableObjectLabels.isNotEmpty()) {
                 FilterSection(title = "Object Activity", icon = Icons.Filled.FilterList) {
                     FilterChips(
@@ -475,16 +483,7 @@ private fun RecordingsFilterSheet(
                 }
             }
 
-            if (availableAiTags.isNotEmpty()) {
-                FilterSection(title = "AI Tags", icon = Icons.Filled.AutoAwesome) {
-                    FilterChips(
-                        options = availableAiTags,
-                        isSelected = { it in state.selectedLabels },
-                        onClick = viewModel::toggleLabel,
-                        label = ::formatEventLabel,
-                    )
-                }
-            }
+            AiTagFilterSection(availableAiTags, selectedAiTag, viewModel::toggleAiTag)
 
             Button(
                 onClick = onDismiss,
