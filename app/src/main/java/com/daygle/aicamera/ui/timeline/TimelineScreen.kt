@@ -364,7 +364,7 @@ fun TimelineScreen(
                                     title = "Continuous Recording",
                                     icon = Icons.Filled.Videocam,
                                     segments = data.continuousSegments,
-                                    color = MaterialTheme.colorScheme.outline,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     locale = locale,
                                     scrollState = laneScroll,
                                     minuteWidth = minuteWidth,

@@ -26,6 +26,7 @@ import com.daygle.aicamera.ui.HomeTab
 import com.daygle.aicamera.ui.components.SettingsDivider
 import com.daygle.aicamera.ui.components.SettingsRow
 import com.daygle.aicamera.ui.components.SettingsSection
+import com.daygle.aicamera.ui.components.SettingsSwitch
 import com.daygle.aicamera.ui.components.SettingsSwitchRow
 
 /**
@@ -36,10 +37,12 @@ import com.daygle.aicamera.ui.components.SettingsSwitchRow
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsSubScaffold(
+internal fun SettingsSubScaffold(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
@@ -52,11 +55,13 @@ private fun SettingsSubScaffold(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                actions = actions,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),
             )
         },
+        bottomBar = bottomBar,
     ) { padding ->
         Column(
             modifier = Modifier
@@ -197,7 +202,7 @@ fun NavigationSettingsScreen(
                             )
                         }
                     } else {
-                        Switch(
+                        SettingsSwitch(
                             checked = isActive,
                             onCheckedChange = { viewModel.toggleNavItem(tab) },
                             modifier = Modifier.scale(0.8f),

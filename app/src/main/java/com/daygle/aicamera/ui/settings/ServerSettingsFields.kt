@@ -1,5 +1,27 @@
 package com.daygle.aicamera.ui.settings
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.filled.AutoDelete
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.data.ServerSettingsGroup.*
 import kotlinx.serialization.json.JsonArray
@@ -8,6 +30,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import java.util.Locale
 
 internal enum class FieldKind { INTEGER, DECIMAL, BOOLEAN, CHOICE, TEXT, LIST, SECRET }
 
@@ -20,11 +43,36 @@ internal data class SettingField(
     val choices: List<String> = emptyList(),
     val allowBlank: Boolean = false,
     val help: String? = null,
+    val unit: String? = null,
+    /** What a value of 0 means, when it is not simply none. */
+    val zero: String? = null,
 ) {
     fun display(value: JsonElement?): String = when (value) {
         is JsonArray -> value.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.joinToString(", ")
         is JsonPrimitive -> value.contentOrNull.orEmpty()
         else -> ""
+    }
+
+    /** The value as its row shows it: "10 seconds", "Off", "Automatic". */
+    fun summary(value: JsonElement?): String {
+        val raw = display(value)
+        if (value == null) return "Server Default"
+        if (raw.isBlank()) return "Not Set"
+        return when (kind) {
+            FieldKind.CHOICE -> choiceLabel(raw)
+            FieldKind.INTEGER, FieldKind.DECIMAL -> {
+                val number = raw.toDoubleOrNull() ?: return raw
+                if (number == 0.0 && zero != null) return zero
+                val text = plainNumber(raw)
+                when {
+                    unit == null -> text
+                    unit == "°C" -> text + unit
+                    number == 1.0 -> "$text ${unit.removeSuffix("s")}"
+                    else -> "$text $unit"
+                }
+            }
+            else -> raw
+        }
     }
 
     // Null means invalid, not a value to send to the server.
@@ -43,19 +91,43 @@ internal data class SettingField(
         }
     }
 
-    val hint: String? get() = help ?: when (kind) {
-        FieldKind.INTEGER -> "Allowed: ${min.toLong()}–${max.toLong()}"
-        FieldKind.DECIMAL -> "Allowed: $min–$max"
-        FieldKind.LIST -> "Comma-separated values"
-        FieldKind.SECRET -> "Leave blank to keep the stored credential. Use the web dashboard to clear it."
-        else -> null
+    /** The allowed values and what they mean, shown where the value is edited. */
+    val hint: String? get() {
+        val allowed = when (kind) {
+            FieldKind.INTEGER -> if (max >= Int.MAX_VALUE) null else "Allowed: ${min.toLong()} to ${max.toLong()}."
+            FieldKind.DECIMAL -> "Allowed: ${plainNumber(min.toString())} to ${plainNumber(max.toString())}."
+            FieldKind.LIST -> "Separate values with commas."
+            FieldKind.SECRET -> "Leave blank to keep the stored one. Clear it in the web dashboard."
+            else -> null
+        }
+        val meaning = when (zero) {
+            null -> null
+            "Off" -> "0 turns it off."
+            else -> "0 is ${zero.lowercase(Locale.ROOT)}."
+        }
+        return listOfNotNull(help ?: allowed, meaning).joinToString(" ").ifEmpty { null }
     }
 }
 
-private fun integer(key: String, label: String, min: Long, max: Long, help: String? = null) =
-    SettingField(key, label, FieldKind.INTEGER, min.toDouble(), max.toDouble(), help = help)
-private fun decimal(key: String, label: String, min: Double, max: Double) =
-    SettingField(key, label, FieldKind.DECIMAL, min, max)
+/** A number without a trailing ".0" or an exponent. */
+private fun plainNumber(value: String): String =
+    value.toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString() ?: value
+
+/** How a choice reads on screen; the server is still sent the value itself. */
+internal fun choiceLabel(value: String): String = when (value) {
+    "mog2", "gpu", "cpu", "fp32", "fp16", "int8" -> value.uppercase(Locale.ROOT)
+    "cuda" -> "GPU (CUDA)"
+    "diff" -> "Simple Difference"
+    "auto" -> "Automatic"
+    else -> value.replaceFirstChar { it.uppercase(Locale.ROOT) }
+}
+
+private fun integer(
+    key: String, label: String, min: Long, max: Long,
+    unit: String? = null, zero: String? = null, help: String? = null,
+) = SettingField(key, label, FieldKind.INTEGER, min.toDouble(), max.toDouble(), help = help, unit = unit, zero = zero)
+private fun decimal(key: String, label: String, min: Double, max: Double, unit: String? = null, zero: String? = null) =
+    SettingField(key, label, FieldKind.DECIMAL, min, max, unit = unit, zero = zero)
 private fun bool(key: String, label: String, help: String? = null) =
     SettingField(key, label, FieldKind.BOOLEAN, help = help)
 private fun choice(key: String, label: String, vararg choices: String) =
@@ -63,19 +135,45 @@ private fun choice(key: String, label: String, vararg choices: String) =
 private fun text(key: String, label: String, blank: Boolean = false) =
     SettingField(key, label, FieldKind.TEXT, allowBlank = blank)
 private fun secret(key: String, label: String) = SettingField(key, label, FieldKind.SECRET)
-internal data class FieldSection(val title: String, val fields: List<SettingField>)
+internal data class FieldSection(val title: String, val icon: ImageVector, val fields: List<SettingField>)
 
 internal val ServerSettingsGroup.label: String get() = when (this) {
-    RECORDING -> "Recording & retention"
-    LIVE -> "Live performance"
-    GPU -> "GPU health"
-    STORAGE -> "Storage directories"
-    AUTH -> "Login security & proxies"
-    TUNNEL -> "Cloudflare & LAN access"
-    AI -> "AI models & inference"
-    FACE_RECOGNITION -> "Face recognition"
-    PUSH -> "Push delivery"
-    EMAIL -> "Email delivery"
+    RECORDING -> "Recording & Retention"
+    LIVE -> "Live Performance"
+    GPU -> "GPU Health"
+    STORAGE -> "Storage Directories"
+    AUTH -> "Login Security & Proxies"
+    TUNNEL -> "Cloudflare & LAN Access"
+    AI -> "AI Models & Inference"
+    FACE_RECOGNITION -> "Face Recognition"
+    PUSH -> "Push Delivery"
+    EMAIL -> "Email Delivery"
+}
+
+internal val ServerSettingsGroup.subtitle: String get() = when (this) {
+    RECORDING -> "Clip length, retention and storage limits"
+    LIVE -> "Object and motion detection, live view"
+    GPU -> "Temperature warning levels"
+    STORAGE -> "Where the server keeps its files"
+    AUTH -> "Session timeout, lockout and trusted proxies"
+    TUNNEL -> "Remote access through Cloudflare"
+    AI -> "Detection model, confidence and device"
+    FACE_RECOGNITION -> "Matching and how long faces are kept"
+    PUSH -> "ntfy server and topic"
+    EMAIL -> "SMTP server and sender"
+}
+
+internal val ServerSettingsGroup.icon: ImageVector get() = when (this) {
+    RECORDING -> Icons.Filled.VideoLibrary
+    LIVE -> Icons.Filled.Sensors
+    GPU -> Icons.Filled.Thermostat
+    STORAGE -> Icons.Filled.Folder
+    AUTH -> Icons.Filled.Security
+    TUNNEL -> Icons.Filled.Cloud
+    AI -> Icons.Filled.Psychology
+    FACE_RECOGNITION -> Icons.Filled.Face
+    PUSH -> Icons.Filled.NotificationsActive
+    EMAIL -> Icons.Filled.Email
 }
 
 internal val ServerSettingsGroup.warning: String? get() = when (this) {
@@ -90,146 +188,146 @@ internal val ServerSettingsGroup.warning: String? get() = when (this) {
 
 internal val ServerSettingsGroup.sections: List<FieldSection> get() = when (this) {
     RECORDING -> listOf(
-        FieldSection("Recording clips", listOf(
-            integer("pre_event_seconds", "Pre-event buffer (seconds)", 0, 300),
-            integer("post_event_seconds", "Post-event buffer (seconds)", 0, 300),
-            integer("extension_step_seconds", "Clip extension (seconds)", 0, 300),
-            integer("max_clip_seconds", "Maximum clip length (seconds)", 1, 3600),
-            integer("chunk_duration_seconds", "Recording chunk (seconds)", 60, 86400),
+        FieldSection("Recording Clips", Icons.Filled.Videocam, listOf(
+            integer("pre_event_seconds", "Pre-Event Buffer", 0, 300, unit = "seconds"),
+            integer("post_event_seconds", "Post-Event Buffer", 0, 300, unit = "seconds"),
+            integer("extension_step_seconds", "Clip Extension", 0, 300, unit = "seconds"),
+            integer("max_clip_seconds", "Maximum Clip Length", 1, 3600, unit = "seconds"),
+            integer("chunk_duration_seconds", "Recording Chunk", 60, 86400, unit = "seconds"),
         )),
-        FieldSection("Retention", listOf(
-            integer("retention_days", "Retention (days)", 1, 3650),
-            integer("max_storage_gb", "Maximum storage (GB)", 1, 100000),
-            bool("auto_purge_enabled", "Automatic cleanup"),
+        FieldSection("Retention", Icons.Filled.AutoDelete, listOf(
+            integer("retention_days", "Retention", 1, 3650, unit = "days"),
+            integer("max_storage_gb", "Maximum Storage", 1, 100000, unit = "GB"),
+            bool("auto_purge_enabled", "Automatic Cleanup"),
         )),
     )
     LIVE -> listOf(
-        FieldSection("Detection timing", listOf(
-            bool("background_detection_enabled", "Background detection"),
-            bool("adaptive_detection_enabled", "Adaptive detection cadence"),
-            decimal("detection_interval_seconds", "Object detection interval (seconds)", 0.1, 10.0),
-            decimal("face_detection_interval_seconds", "Face detection interval (seconds)", 0.1, 10.0),
-            integer("periodic_scan_interval_seconds", "Periodic scan (seconds; 0 disables)", 0, 3600),
-            decimal("motion_object_grace_seconds", "Motion grace period (seconds)", 0.0, 10.0),
+        FieldSection("Detection Timing", Icons.Filled.Timer, listOf(
+            bool("background_detection_enabled", "Background Detection"),
+            bool("adaptive_detection_enabled", "Adaptive Detection Cadence"),
+            decimal("detection_interval_seconds", "Object Detection Interval", 0.1, 10.0, unit = "seconds"),
+            decimal("face_detection_interval_seconds", "Face Detection Interval", 0.1, 10.0, unit = "seconds"),
+            integer("periodic_scan_interval_seconds", "Periodic Scan", 0, 3600, unit = "seconds", zero = "Off"),
+            decimal("motion_object_grace_seconds", "Motion Grace Period", 0.0, 10.0, unit = "seconds"),
         )),
-        FieldSection("Detection confirmation", listOf(
-            integer("detection_confirm_frames", "Required detections", 1, 10),
-            integer("detection_confirm_window", "Confirmation window (frames)", 1, 30),
-            decimal("detection_confirm_iou", "Minimum overlap (IoU)", 0.0, 0.9),
-            decimal("detection_confirm_skip_confidence", "Skip confirmation confidence (0 disables)", 0.0, 1.0),
+        FieldSection("Detection Confirmation", Icons.Filled.DoneAll, listOf(
+            integer("detection_confirm_frames", "Required Detections", 1, 10),
+            integer("detection_confirm_window", "Confirmation Window", 1, 30, unit = "frames"),
+            decimal("detection_confirm_iou", "Minimum Overlap (IoU)", 0.0, 0.9),
+            decimal("detection_confirm_skip_confidence", "Skip Confirmation Confidence", 0.0, 1.0, zero = "Off"),
         )),
-        FieldSection("Object detection", listOf(
-            bool("always_run_object_detection", "Always run object detection"),
-            bool("object_detection_region_boost", "Region boost"),
-            choice("object_detection_tiling", "Detection tiling", "off", "2x2", "3x3", "4x4"),
-            choice("object_detection_low_light", "Low light enhancement", "off", "auto", "on"),
-            bool("object_detection_second_look", "Second look"),
-            bool("object_detection_ai_near_miss", "AI near miss"),
+        FieldSection("Object Detection", Icons.Filled.CenterFocusStrong, listOf(
+            bool("always_run_object_detection", "Always Run Object Detection"),
+            bool("object_detection_region_boost", "Region Boost"),
+            choice("object_detection_tiling", "Detection Tiling", "off", "2x2", "3x3", "4x4"),
+            choice("object_detection_low_light", "Low Light Enhancement", "off", "auto", "on"),
+            bool("object_detection_second_look", "Second Look"),
+            bool("object_detection_ai_near_miss", "AI Near Miss"),
         )),
-        FieldSection("Motion detection", listOf(
-            choice("motion_algorithm", "Motion algorithm", "mog2", "diff"),
+        FieldSection("Motion Detection", Icons.AutoMirrored.Filled.DirectionsRun, listOf(
+            choice("motion_algorithm", "Motion Algorithm", "mog2", "diff"),
             bool("motion_denoise", "Denoise"),
-            choice("motion_shadow_suppression", "Shadow suppression", "off", "auto", "on"),
-            integer("motion_pixel_threshold", "Pixel threshold", 1, 255),
-            decimal("motion_gate_fraction", "Motion gate fraction", 0.0001, 0.5),
-            decimal("motion_scale_fraction", "Motion scale fraction", 0.001, 1.0),
-            decimal("motion_background_alpha", "Background learning rate", 0.001, 0.5),
-            integer("motion_frame_width", "Motion frame width", 40, 640),
-            integer("motion_frame_height", "Motion frame height", 30, 480),
+            choice("motion_shadow_suppression", "Shadow Suppression", "off", "auto", "on"),
+            integer("motion_pixel_threshold", "Pixel Threshold", 1, 255),
+            decimal("motion_gate_fraction", "Motion Gate Fraction", 0.0001, 0.5),
+            decimal("motion_scale_fraction", "Motion Scale Fraction", 0.001, 1.0),
+            decimal("motion_background_alpha", "Background Learning Rate", 0.001, 0.5),
+            integer("motion_frame_width", "Motion Frame Width", 40, 640),
+            integer("motion_frame_height", "Motion Frame Height", 30, 480),
         )),
-        FieldSection("Events & display", listOf(
-            decimal("event_debounce_seconds", "Event debounce (seconds)", 0.0, 300.0),
-            integer("detection_history_minutes", "Detection history (minutes)", 1, 120),
-            integer("snapshot_refresh_ms", "Snapshot refresh (ms)", 150, 5000),
-            integer("detection_status_refresh_ms", "Detection status refresh (ms)", 100, 15000),
-            integer("ingest_frame_fps", "Ingest frame rate (FPS)", 1, 30),
-            integer("snapshot_quality", "Snapshot quality (2 best, 31 lowest)", 2, 31),
-            choice("video_decode", "Video decoding", "auto", "gpu", "cpu"),
+        FieldSection("Events & Display", Icons.Filled.Tv, listOf(
+            decimal("event_debounce_seconds", "Event Debounce", 0.0, 300.0, unit = "seconds"),
+            integer("detection_history_minutes", "Detection History", 1, 120, unit = "minutes"),
+            integer("snapshot_refresh_ms", "Snapshot Refresh", 150, 5000, unit = "ms"),
+            integer("detection_status_refresh_ms", "Detection Status Refresh", 100, 15000, unit = "ms"),
+            integer("ingest_frame_fps", "Ingest Frame Rate", 1, 30, unit = "FPS"),
+            integer("snapshot_quality", "Snapshot Quality", 2, 31, help = "From 2 (best) to 31 (lowest)."),
+            choice("video_decode", "Video Decoding", "auto", "gpu", "cpu"),
         )),
     )
-    GPU -> listOf(FieldSection("Temperature thresholds", listOf(
-        integer("gpu_temp_warn_c", "Warning (°C)", 30, 120),
-        integer("gpu_temp_critical_c", "Critical (°C)", 40, 150),
+    GPU -> listOf(FieldSection("Temperature Thresholds", Icons.Filled.Thermostat, listOf(
+        integer("gpu_temp_warn_c", "Warning", 30, 120, unit = "°C"),
+        integer("gpu_temp_critical_c", "Critical", 40, 150, unit = "°C"),
     )))
-    STORAGE -> listOf(FieldSection("Server paths", listOf(
-        text("data_dir", "Data directory"),
-        text("snapshots_dir", "Snapshots directory"),
-        text("events_dir", "Events directory"),
-        text("recordings_dir", "Recordings directory"),
+    STORAGE -> listOf(FieldSection("Server Paths", Icons.Filled.Folder, listOf(
+        text("data_dir", "Data Directory"),
+        text("snapshots_dir", "Snapshots Directory"),
+        text("events_dir", "Events Directory"),
+        text("recordings_dir", "Recordings Directory"),
     )))
     AUTH -> listOf(
-        FieldSection("Login security", listOf(
-            decimal("session_timeout_hours", "Session timeout (hours)", 0.25, 720.0),
-            integer("max_login_attempts", "Maximum login attempts", 1, 100),
-            integer("lockout_minutes", "Account lockout (minutes)", 1, 1440),
-            integer("rate_limit_max_attempts", "Rate limit attempts", 1, 100),
-            integer("rate_limit_window_seconds", "Rate limit window (seconds)", 10, 3600),
-            decimal("rate_limit_base_delay", "Base delay (seconds)", 0.5, 60.0),
-            decimal("rate_limit_max_delay", "Maximum delay (seconds)", 5.0, 3600.0),
+        FieldSection("Login Security", Icons.Filled.Lock, listOf(
+            decimal("session_timeout_hours", "Session Timeout", 0.25, 720.0, unit = "hours"),
+            integer("max_login_attempts", "Maximum Login Attempts", 1, 100),
+            integer("lockout_minutes", "Account Lockout", 1, 1440, unit = "minutes"),
+            integer("rate_limit_max_attempts", "Rate Limit Attempts", 1, 100),
+            integer("rate_limit_window_seconds", "Rate Limit Window", 10, 3600, unit = "seconds"),
+            decimal("rate_limit_base_delay", "Base Delay", 0.5, 60.0, unit = "seconds"),
+            decimal("rate_limit_max_delay", "Maximum Delay", 5.0, 3600.0, unit = "seconds"),
         )),
-        FieldSection("Network", listOf(SettingField("trusted_proxies", "Trusted proxy IPs / CIDRs", FieldKind.LIST))),
+        FieldSection("Network", Icons.Filled.Lan, listOf(SettingField("trusted_proxies", "Trusted Proxy IPs / CIDRs", FieldKind.LIST))),
     )
-    TUNNEL -> listOf(FieldSection("Cloudflare Tunnel", listOf(
-        bool("autostart", "Start tunnel automatically"),
-        bool("tunnel_loopback_only", "Loopback-only access when tunnel is configured"),
-        secret("token", "Replace tunnel token"),
+    TUNNEL -> listOf(FieldSection("Cloudflare Tunnel", Icons.Filled.Cloud, listOf(
+        bool("autostart", "Start Tunnel Automatically"),
+        bool("tunnel_loopback_only", "Loopback-Only Access", help = "Used once the tunnel is set up."),
+        secret("token", "Tunnel Token"),
     )))
     AI -> listOf(
-        FieldSection("Primary detector", listOf(
-            bool("enabled", "Enable AI detection"),
-            text("model_path", "Installed ONNX model path"),
-            text("labels_path", "Labels file"),
-            integer("input_size", "Input size (pixels)", 32, 2048),
-            decimal("confidence", "Minimum confidence", 0.0, 1.0),
-            decimal("iou_threshold", "IoU threshold", 0.0, 1.0),
-            choice("confidence_only_nms", "Confidence-only NMS", "auto", "on", "off"),
-            integer("keypoint_count", "Keypoint count", 0, 32),
+        FieldSection("Primary Detector", Icons.Filled.Psychology, listOf(
+            bool("enabled", "Enable AI Detection"),
+            text("model_path", "Installed ONNX Model Path"),
+            text("labels_path", "Labels File"),
+            integer("input_size", "Input Size", 32, 2048, unit = "pixels"),
+            decimal("confidence", "Minimum Confidence", 0.0, 1.0),
+            decimal("iou_threshold", "IoU Threshold", 0.0, 1.0),
+            choice("confidence_only_nms", "Confidence-Only NMS", "auto", "on", "off"),
+            integer("keypoint_count", "Keypoint Count", 0, 32),
         )),
-        FieldSection("Inference", listOf(
+        FieldSection("Inference", Icons.Filled.Memory, listOf(
             choice("device", "Device", "auto", "cpu", "cuda"),
             choice("precision", "Precision", "fp32", "fp16", "int8"),
-            choice("execution_mode", "Execution mode", "parallel", "sequential"),
-            integer("gpu_mem_limit", "GPU memory limit (bytes; 0 unlimited)", 0, Long.MAX_VALUE),
-            integer("inference_threads", "Inference threads", 1, 32),
-            integer("max_concurrent_inferences", "Concurrent inferences", 1, 16),
-            bool("use_io_binding", "CUDA I/O binding"),
+            choice("execution_mode", "Execution Mode", "parallel", "sequential"),
+            integer("gpu_mem_limit", "GPU Memory Limit", 0, Long.MAX_VALUE, unit = "bytes", zero = "Unlimited"),
+            integer("inference_threads", "Inference Threads", 1, 32),
+            integer("max_concurrent_inferences", "Concurrent Inferences", 1, 16),
+            bool("use_io_binding", "CUDA I/O Binding"),
         )),
-        FieldSection("Face detector", listOf(
-            bool("face_enabled", "Enable secondary face detector"),
-            text("face_model_path", "Installed face model path", true),
-            text("face_labels_path", "Face labels file"),
-            integer("face_keypoint_count", "Face keypoints", 0, 32),
-            decimal("face_confidence", "Face confidence", 0.0, 1.0),
-            bool("face_require_person", "Require person detection"),
+        FieldSection("Face Detector", Icons.Filled.Face, listOf(
+            bool("face_enabled", "Enable Secondary Face Detector"),
+            text("face_model_path", "Installed Face Model Path", true),
+            text("face_labels_path", "Face Labels File"),
+            integer("face_keypoint_count", "Face Keypoints", 0, 32),
+            decimal("face_confidence", "Face Confidence", 0.0, 1.0),
+            bool("face_require_person", "Require Person Detection"),
         )),
     )
-    FACE_RECOGNITION -> listOf(FieldSection("Recognition", listOf(
-        bool("enabled", "Enable face recognition"),
-        text("model_path", "Installed embedding model path", true),
-        text("model_id", "Embedding model ID"),
-        decimal("match_threshold", "Match threshold", 0.0, 1.0),
-        integer("retention_days", "Identity retention (days; 0 unlimited)", 0, Int.MAX_VALUE.toLong()),
-        integer("min_face_pixels", "Minimum face pixels (0 disables)", 0, Int.MAX_VALUE.toLong()),
-        bool("auto_enrich_enabled", "Automatically enrich embeddings"),
+    FACE_RECOGNITION -> listOf(FieldSection("Recognition", Icons.Filled.Face, listOf(
+        bool("enabled", "Enable Face Recognition"),
+        text("model_path", "Installed Embedding Model Path", true),
+        text("model_id", "Embedding Model ID"),
+        decimal("match_threshold", "Match Threshold", 0.0, 1.0),
+        integer("retention_days", "Identity Retention", 0, Int.MAX_VALUE.toLong(), unit = "days", zero = "Unlimited"),
+        integer("min_face_pixels", "Minimum Face Pixels", 0, Int.MAX_VALUE.toLong(), zero = "Off"),
+        bool("auto_enrich_enabled", "Automatically Enrich Embeddings"),
     )))
-    PUSH -> listOf(FieldSection("ntfy", listOf(
-        bool("enabled", "Enable push notifications"),
-        text("server_url", "ntfy server URL"),
-        text("topic", "Shared topic", true),
+    PUSH -> listOf(FieldSection("ntfy", Icons.Filled.NotificationsActive, listOf(
+        bool("enabled", "Enable Push Notifications"),
+        text("server_url", "ntfy Server URL"),
+        text("topic", "Shared Topic", true),
         choice("priority", "Priority", "min", "low", "default", "high", "urgent"),
         text("username", "Username", true),
-        secret("password", "Replace password"),
+        secret("password", "Password"),
     )))
-    EMAIL -> listOf(FieldSection("SMTP", listOf(
-        bool("enabled", "Enable email delivery"),
-        text("host", "SMTP host", true),
-        integer("port", "SMTP port", 1, 65535),
+    EMAIL -> listOf(FieldSection("SMTP", Icons.Filled.Email, listOf(
+        bool("enabled", "Enable Email Delivery"),
+        text("host", "SMTP Host", true),
+        integer("port", "SMTP Port", 1, 65535),
         text("username", "Username", true),
-        secret("password", "Replace password"),
-        text("from_address", "From address", true),
+        secret("password", "Password"),
+        text("from_address", "From Address", true),
         bool("use_tls", "STARTTLS"),
         bool("use_ssl", "Implicit TLS"),
-        bool("verify_tls", "Verify TLS certificates"),
+        bool("verify_tls", "Verify TLS Certificates"),
     )))
 }
 internal val ServerSettingsGroup.fields: List<SettingField> get() = sections.flatMap { it.fields }

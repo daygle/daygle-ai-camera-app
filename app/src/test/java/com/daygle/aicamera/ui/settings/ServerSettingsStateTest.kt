@@ -1,5 +1,6 @@
 package com.daygle.aicamera.ui.settings
 
+import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.data.ServerSettingsGroup.*
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -168,5 +169,53 @@ class ServerSettingsStateTest {
         assertNotNull(check(state.copy(drafts = mapOf(draftKey(LIVE, "motion_pixel_threshold") to JsonPrimitive("999")))))
         // Editing either half of a pair still checks the pair.
         assertNotNull(check(state.copy(drafts = mapOf(draftKey(LIVE, "detection_confirm_window") to JsonPrimitive("4")))))
+    }
+
+    @Test
+    fun namesOnTheServerSettingsPagesAreTitleCase() {
+        val small = setOf("to", "when", "is", "and", "of", "or", "ms", "ntfy")
+        val names = ServerSettingsGroup.entries.flatMap { group ->
+            listOf(group.label) + group.sections.map { it.title } + group.fields.map { it.label } +
+                group.fields.mapNotNull { it.zero } + group.fields.flatMap { it.choices }.map(::choiceLabel)
+        }
+        val wrong = names.filter { name ->
+            Regex("(?<![0-9A-Za-z])[A-Za-z]+").findAll(name).any { it.value.first().isLowerCase() && it.value !in small }
+        }
+        assertEquals(emptyList<String>(), wrong)
+        assertEquals("GPU", choiceLabel("gpu"))
+        assertEquals("Automatic", choiceLabel("auto"))
+        assertEquals("2x2", choiceLabel("2x2"))
+    }
+
+    @Test
+    fun rowsShowTheValueWithItsUnit() {
+        fun shown(group: ServerSettingsGroup, key: String, value: JsonPrimitive?) =
+            group.fields.single { it.key == key }.summary(value)
+        assertEquals("10 seconds", shown(ServerSettingsGroup.RECORDING, "pre_event_seconds", JsonPrimitive(10)))
+        assertEquals("1 day", shown(ServerSettingsGroup.RECORDING, "retention_days", JsonPrimitive(1)))
+        assertEquals("2 seconds", shown(LIVE, "event_debounce_seconds", JsonPrimitive(2.0)))
+        assertEquals("0.0005", shown(LIVE, "motion_gate_fraction", JsonPrimitive(0.0005)))
+        assertEquals("Off", shown(LIVE, "periodic_scan_interval_seconds", JsonPrimitive(0)))
+        assertEquals("Unlimited", shown(ServerSettingsGroup.AI, "gpu_mem_limit", JsonPrimitive(0)))
+        assertEquals("Server Default", shown(ServerSettingsGroup.AI, "inference_threads", null))
+        assertEquals("85°C", shown(ServerSettingsGroup.GPU, "gpu_temp_warn_c", JsonPrimitive(85)))
+        assertEquals("Not Set", shown(ServerSettingsGroup.EMAIL, "host", JsonPrimitive("")))
+        assertEquals("3x2", shown(LIVE, "object_detection_tiling", JsonPrimitive("3x2")))
+        assertEquals("Allowed: 0.0001 to 0.5.", LIVE.fields.single { it.key == "motion_gate_fraction" }.hint)
+    }
+
+    @Test
+    fun aValueSetBackToTheStoredOneIsNoChange() {
+        val live = JsonObject(mapOf("event_debounce_seconds" to JsonPrimitive(2.0), "motion_denoise" to JsonPrimitive(true)))
+        val state = ServerSettingsUiState(server = JsonObject(mapOf(LIVE.section to live)))
+        fun changes(key: String, value: JsonPrimitive) = state.changes(LIVE, LIVE.fields.single { it.key == key }, value)
+        assertFalse(changes("event_debounce_seconds", JsonPrimitive("2")))
+        assertTrue(changes("event_debounce_seconds", JsonPrimitive("3")))
+        assertFalse(changes("motion_denoise", JsonPrimitive(true)))
+        // Not stored yet, so choosing any value is a change.
+        assertTrue(changes("motion_algorithm", JsonPrimitive("mog2")))
+        val token = ServerSettingsGroup.TUNNEL.fields.single { it.kind == FieldKind.SECRET }
+        assertFalse(state.changes(ServerSettingsGroup.TUNNEL, token, JsonPrimitive("")))
+        assertTrue(state.changes(ServerSettingsGroup.TUNNEL, token, JsonPrimitive("new")))
     }
 }
