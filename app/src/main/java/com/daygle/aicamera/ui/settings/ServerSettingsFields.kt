@@ -234,20 +234,31 @@ internal val ServerSettingsGroup.sections: List<FieldSection> get() = when (this
 }
 internal val ServerSettingsGroup.fields: List<SettingField> get() = sections.flatMap { it.fields }
 
-internal fun validateServerSettings(group: ServerSettingsGroup, fields: JsonObject): String? {
+/**
+ * What is wrong with [fields], or null. Only the [edited] ones are checked: a
+ * stored value the app has no choice for (the server accepts more tiling
+ * layouts than it lists) must not stop another setting from being saved.
+ */
+internal fun validateServerSettings(
+    group: ServerSettingsGroup,
+    fields: JsonObject,
+    edited: Set<String> = fields.keys,
+): String? {
     for (field in group.fields) {
+        if (field.key !in edited) continue
         val value = fields[field.key] ?: continue
         if (field.kind == FieldKind.SECRET && field.display(value).isBlank()) continue
         if (field.parse(value) == null) return "Invalid ${field.label}."
     }
     fun number(key: String) = (fields[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
-    if (group == GPU && number("gpu_temp_critical_c")?.let { critical ->
+    fun anyEdited(vararg keys: String) = keys.any { it in edited }
+    if (group == GPU && anyEdited("gpu_temp_critical_c", "gpu_temp_warn_c") && number("gpu_temp_critical_c")?.let { critical ->
             number("gpu_temp_warn_c")?.let { critical <= it }
         } == true) return "GPU critical temperature must be above warning temperature."
-    if (group == AUTH && number("rate_limit_max_delay")?.let { max ->
+    if (group == AUTH && anyEdited("rate_limit_max_delay", "rate_limit_base_delay") && number("rate_limit_max_delay")?.let { max ->
             number("rate_limit_base_delay")?.let { max < it }
         } == true) return "Maximum delay must be at least the base delay."
-    if (group == LIVE && number("detection_confirm_window")?.let { window ->
+    if (group == LIVE && anyEdited("detection_confirm_window", "detection_confirm_frames") && number("detection_confirm_window")?.let { window ->
             number("detection_confirm_frames")?.let { window < it }
         } == true) return "Confirmation window must be at least the required detections."
     return null

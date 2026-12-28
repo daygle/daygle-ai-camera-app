@@ -149,4 +149,15 @@ class AiInsightsTest {
         )
         assertNull(unknown.aiVerification())
     }
+
+    @Test
+    fun anAlertHeldBackForTheModelIsNotReportedAsSent() {
+        for (status in listOf("unsure", "error", "skipped")) {
+            val held = json.decodeFromString<Event>(
+                """{"id": 12, "metadata": {"ai_verification": {"status": "$status", "delivered": false}}}"""
+            ).aiVerification()!!
+            assertEquals(AiVerdict.UNVERIFIED, held.verdict)
+            assertTrue(held.summary.startsWith("Notification not sent"))
+        }
+    }
 }

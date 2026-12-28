@@ -103,6 +103,8 @@ import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
 import com.daygle.aicamera.ui.library.LoadMoreEffect
 import com.daygle.aicamera.ui.library.PagingFooter
+import com.daygle.aicamera.ui.library.emptyListMessage
+import com.daygle.aicamera.ui.library.isToday
 import com.daygle.aicamera.ui.library.RecordingSaveButton
 import com.daygle.aicamera.ui.library.RecordingSaveMessages
 
@@ -144,6 +146,12 @@ fun RecordingsScreen(
         is RecordingsUiState.Ready -> {
             val data = s.data
             val activeFilterCount = data.filter.activeCount()
+            // Whether the period is another than the one the list opens on.
+            val customPeriod = if (savedOnly) {
+                data.filter.dateStart != null || data.filter.dateEnd != null
+            } else {
+                !isToday(data.filter.dateStart, data.filter.dateEnd)
+            }
             val cameraNames = remember(data.cameras) { data.cameras.associate { it.id to it.displayName } }
 
             Column(modifier) {
@@ -246,7 +254,7 @@ fun RecordingsScreen(
                         )
                     }
 
-                    if (activeFilterCount > 0) {
+                    if (activeFilterCount > 0 || customPeriod) {
                         TextButton(onClick = viewModel::clearFilters) {
                             Text("Reset", style = MaterialTheme.typography.labelLarge)
                         }
@@ -273,11 +281,13 @@ fun RecordingsScreen(
                 ) {
                     if (data.filtered.isEmpty() && !data.hasMore && !data.loadingMore && data.loadMoreError == null) {
                         EmptyState(
-                            when {
-                                savedOnly && activeFilterCount == 0 -> "No saved videos yet. Save a clip to keep it here."
-                                savedOnly -> "No saved videos match your filters."
-                                activeFilterCount > 0 -> "No recordings match your filters."
-                                else -> "No recordings on the server yet."
+                            if (savedOnly && activeFilterCount == 0 && !customPeriod) {
+                                "No saved videos yet. Save a clip to keep it here."
+                            } else {
+                                emptyListMessage(
+                                    if (savedOnly) "saved videos" else "recordings",
+                                    activeFilterCount > 0, data.filter.dateStart, data.filter.dateEnd,
+                                )
                             },
                         )
                     } else {

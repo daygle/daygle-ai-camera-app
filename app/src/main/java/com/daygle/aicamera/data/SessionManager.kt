@@ -267,6 +267,15 @@ class SessionManager {
                     if (isCloudflareAccessRejection(pageResponse)) {
                         return LoginResult.Error(CLOUDFLARE_ACCESS_MESSAGE)
                     }
+                    if (pageResponse.code == 303) {
+                        // A new server sends every page to its setup form.
+                        if (pageResponse.header("Location").orEmpty().substringBefore('?').endsWith("/setup")) {
+                            return LoginResult.Error(SETUP_REQUIRED_MESSAGE)
+                        }
+                        // The session is still valid (connecting again to the
+                        // same server), so there is no form to fill in.
+                        return verifySession(base)
+                    }
                     if (!pageResponse.isSuccessful) {
                         return LoginResult.Error(mapHttpError(pageResponse.code, "/login"))
                     }
@@ -289,7 +298,7 @@ class SessionManager {
                 .post(form)
                 .build()
 
-            authClient.newCall(postRequest).execute().use { response ->
+            val refusal = authClient.newCall(postRequest).execute().use { response ->
                 if (isCloudflareAccessRejection(response)) {
                     return LoginResult.Error(CLOUDFLARE_ACCESS_MESSAGE)
                 }
@@ -303,23 +312,35 @@ class SessionManager {
                 if (response.code in 500..599) {
                     return LoginResult.Error(mapHttpError(response.code, "/login"))
                 }
+                // A refused sign-in is the login page again, with the reason on it.
+                if (response.isSuccessful) extractLoginError(response.body.string()) else null
             }
 
-            val verifyUrl = base.newBuilder().addPathSegments("api/cameras").build()
-            authClient.newCall(Request.Builder().url(verifyUrl).get().build()).execute().use { verify ->
-                when {
-                    verify.isSuccessful -> {
-                        sessionGeneration.incrementAndGet()
-                        LoginResult.Success
-                    }
-                    isCloudflareAccessRejection(verify) -> LoginResult.Error(CLOUDFLARE_ACCESS_MESSAGE)
-                    verify.code == 401 -> LoginResult.InvalidCredentials
-                    else -> LoginResult.Error(mapHttpError(verify.code, "/api/cameras"))
-                }
+            val result = verifySession(base)
+            if (result == LoginResult.InvalidCredentials && refusal != null && refusal != WRONG_CREDENTIALS_TEXT) {
+                LoginResult.Error(refusal, retryAfterSeconds = DEFAULT_RATE_LIMIT_SECONDS)
+            } else {
+                result
             }
         } catch (e: Exception) {
             Log.w(TAG, "Login failed", e)
             LoginResult.Error("${e.toUserFriendlyMessage()} (${e::class.java.simpleName})")
+        }
+    }
+
+    /** Whether the session cookie works, by asking for the cameras. */
+    private fun verifySession(base: HttpUrl): LoginResult {
+        val verifyUrl = base.newBuilder().addPathSegments("api/cameras").build()
+        return authClient.newCall(Request.Builder().url(verifyUrl).get().build()).execute().use { verify ->
+            when {
+                verify.isSuccessful -> {
+                    sessionGeneration.incrementAndGet()
+                    LoginResult.Success
+                }
+                isCloudflareAccessRejection(verify) -> LoginResult.Error(CLOUDFLARE_ACCESS_MESSAGE)
+                verify.code == 401 -> LoginResult.InvalidCredentials
+                else -> LoginResult.Error(mapHttpError(verify.code, "/api/cameras"))
+            }
         }
     }
 
@@ -350,6 +371,12 @@ class SessionManager {
         const val CLOUDFLARE_ACCESS_MESSAGE =
             "This server is protected by Cloudflare Access. Add your service token in settings to sign in."
 
+        private const val SETUP_REQUIRED_MESSAGE =
+            "This server has no administrator yet. Open it in a web browser to finish setting it up."
+
+        /** The server's plain "wrong password" text, which the app words itself. */
+        private const val WRONG_CREDENTIALS_TEXT = "Invalid username or password."
+
         val json: Json = Json {
             ignoreUnknownKeys = true
             coerceInputValues = true
@@ -363,6 +390,18 @@ class SessionManager {
         private val VALUE_ATTR = Regex(
             """\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*))"""
         )
+
+        private val LOGIN_ERROR = Regex(
+            """<p\b[^>]*\bclass\s*=\s*["']error["'][^>]*>([^<]*)</p>""",
+            RegexOption.IGNORE_CASE
+        )
+
+        /** Why the server refused a sign-in, as shown on its login page; null when it says nothing. */
+        fun extractLoginError(html: String): String? =
+            LOGIN_ERROR.find(html)?.groupValues?.get(1)
+                ?.replace("&lt;", "<")?.replace("&gt;", ">")
+                ?.replace("&quot;", "\"")?.replace("&#x27;", "'")?.replace("&amp;", "&")
+                ?.trim()?.ifEmpty { null }
 
         /** Frame widths are rounded up to this step: tiles of similar size share one server-side downscale. */
         const val FRAME_WIDTH_STEP = 320

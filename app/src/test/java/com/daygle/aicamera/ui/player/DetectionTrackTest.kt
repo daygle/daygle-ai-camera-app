@@ -177,4 +177,18 @@ class DetectionTrackTest {
         assertEquals(0xFF00FF00.toInt(), source.boxColorFor(TrackDetection(label = "person", motionEvent = true)))
         assertNull(source.boxColorFor(TrackDetection(label = "person")))
     }
+
+    @Test
+    fun labelFilterCoversLabelGroupsAndAlertOnlyRules() {
+        val settings = SessionManager.json.decodeFromString<SystemSettings>(
+            """{"cameras": [{"detection": {"zones": [{"object_rules": [
+                {"label": "Animal", "record_on_detect": true},
+                {"label": "person", "record_on_detect": false, "alert_schedules": [{"push_enabled": false}, {"push_enabled": true}]},
+                {"label": "car", "record_on_detect": false, "alert_schedules": [{"push_enabled": false}]}]}]}}]}"""
+        )
+        assertEquals(
+            setOf("motion", "animal", "cat", "dog", "person"),
+            configuredOverlayLabels(settings, mapOf("animal" to listOf("Cat", "dog"), "pet" to listOf("hamster"))),
+        )
+    }
 }

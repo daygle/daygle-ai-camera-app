@@ -10,6 +10,7 @@ import com.daygle.aicamera.data.model.CamerasResponse
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
 import com.daygle.aicamera.data.model.IgnoreAreaRequest
+import com.daygle.aicamera.data.model.LabelGroups
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.OverlayBoxColors
 import com.daygle.aicamera.data.model.Page
@@ -264,6 +265,10 @@ interface DaygleApi {
     /** Admin only: other roles get 403. */
     @GET("api/settings/system")
     suspend fun systemSettings(): SystemSettings
+
+    /** Admin only. Label groups (`animal`) that a rule can name instead of one object. */
+    @GET("api/settings/label_groups")
+    suspend fun labelGroups(): LabelGroups
 
     /** Current server configuration, including the recording/live/system groups. */
     @GET("api/settings/system")

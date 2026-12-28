@@ -49,7 +49,7 @@ import com.daygle.aicamera.data.model.FaceIdentities
 import com.daygle.aicamera.data.model.FalsePositive
 import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.formatMotionFraction
-import com.daygle.aicamera.ui.isMotionLabel
+import com.daygle.aicamera.data.model.isMotionLabel
 
 /**
  * Wrapping row of the server's newer per-event insights, shared by the Events,

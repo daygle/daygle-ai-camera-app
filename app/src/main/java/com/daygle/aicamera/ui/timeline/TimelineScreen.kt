@@ -262,22 +262,42 @@ fun TimelineScreen(
                     }
                 }
 
+                if (data.cameras.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = data.cameraId == null,
+                            onClick = { viewModel.setCamera(null) },
+                            label = { Text("All Cameras") },
+                        )
+                        data.cameras.forEach { camera ->
+                            FilterChip(
+                                selected = data.cameraId == camera.id,
+                                onClick = { viewModel.setCamera(camera.id) },
+                                label = { Text(camera.name?.takeIf { it.isNotBlank() } ?: camera.id) },
+                            )
+                        }
+                    }
+                }
+
                 PullToRefreshBox(
                     isRefreshing = data.refreshing,
                     onRefresh = viewModel::load,
                     modifier = Modifier.weight(1f)
                 ) {
-                    val hasSegments = data.objectSegments.isNotEmpty() ||
-                            data.soundSegments.isNotEmpty() ||
-                            data.motionSegments.isNotEmpty()
+                    val hasSegments = data.allSegments.isNotEmpty()
 
                     // One scroll position for all lanes, so a time lines up
                     // across them. A new day opens at its first activity
                     // rather than at midnight.
                     val laneScroll = rememberScrollState()
                     val density = LocalDensity.current
-                    val firstMinute = listOf(data.objectSegments, data.soundSegments, data.motionSegments)
-                        .flatten().minOfOrNull { it.startMinute }
+                    val firstMinute = data.allSegments.minOfOrNull { it.startMinute }
                     // Scroll once per day, after that day's rows have arrived:
                     // while refreshing, the previous day's rows are still shown,
                     // and a filter toggle or refresh must not move the user.
@@ -338,6 +358,20 @@ fun TimelineScreen(
                                 onMinuteWidthChange = { minuteWidth = it.coerceIn(MIN_MINUTE_WIDTH, MAX_MINUTE_WIDTH) },
                                 onSegmentClick = onOpenRecording
                             )
+
+                            if (data.continuousSegments.isNotEmpty()) {
+                                TimelineLane(
+                                    title = "Continuous Recording",
+                                    icon = Icons.Filled.Videocam,
+                                    segments = data.continuousSegments,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    locale = locale,
+                                    scrollState = laneScroll,
+                                    minuteWidth = minuteWidth,
+                                    onMinuteWidthChange = { minuteWidth = it.coerceIn(MIN_MINUTE_WIDTH, MAX_MINUTE_WIDTH) },
+                                    onSegmentClick = onOpenRecording
+                                )
+                            }
                         }
                     }
                 }
@@ -432,7 +466,8 @@ private fun TimelineLane(
                         detectTapGestures { offset ->
                             // minuteWidth is in dp; pointer offsets are pixels.
                             val minute = offset.x / currentMinuteWidth.dp.toPx()
-                            val segment = segments.find { 
+                            // Bars of several cameras can overlap: open the one drawn on top.
+                            val segment = segments.findLast {
                                 minute >= it.startMinute && minute <= (it.startMinute + it.durationMinutes)
                             }
                             segment?.let { currentOnSegmentClick(it.recordingId) }

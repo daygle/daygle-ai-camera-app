@@ -151,4 +151,22 @@ class ServerSettingsStateTest {
             "detection_confirm_window" to JsonPrimitive(3),
         ))))
     }
+
+    @Test
+    fun aStoredValueTheAppHasNoChoiceForDoesNotBlockOtherEdits() {
+        val live = JsonObject(mapOf(
+            "object_detection_tiling" to JsonPrimitive("3x2"),
+            "motion_pixel_threshold" to JsonPrimitive(30),
+            "detection_confirm_frames" to JsonPrimitive(5),
+            "detection_confirm_window" to JsonPrimitive(3),
+        ))
+        val state = ServerSettingsUiState(server = JsonObject(mapOf(LIVE.section to live)),
+            drafts = mapOf(draftKey(LIVE, "motion_pixel_threshold") to JsonPrimitive("45")))
+        fun check(state: ServerSettingsUiState) =
+            validateServerSettings(LIVE, state.values(LIVE), edited = state.payload(LIVE).keys)
+        assertNull(check(state))
+        assertNotNull(check(state.copy(drafts = mapOf(draftKey(LIVE, "motion_pixel_threshold") to JsonPrimitive("999")))))
+        // Editing either half of a pair still checks the pair.
+        assertNotNull(check(state.copy(drafts = mapOf(draftKey(LIVE, "detection_confirm_window") to JsonPrimitive("4")))))
+    }
 }
