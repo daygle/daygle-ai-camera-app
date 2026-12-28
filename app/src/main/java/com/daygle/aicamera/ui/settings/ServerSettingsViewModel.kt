@@ -39,6 +39,13 @@ data class ServerSettingsUiState(
 
     fun available(group: ServerSettingsGroup) = group.section in server
 
+    /** Whether [value] differs from the stored one; a blank credential keeps it. */
+    internal fun changes(group: ServerSettingsGroup, field: SettingField, value: JsonPrimitive): Boolean {
+        if (field.kind == FieldKind.SECRET) return value.content.isNotEmpty()
+        val stored = baseline(group)[field.key] ?: return true
+        return field.parse(value) == null || field.parse(value) != field.parse(stored)
+    }
+
     fun values(group: ServerSettingsGroup): JsonObject = JsonObject(
         baseline(group) + group.fields.mapNotNull { field ->
             drafts[draftKey(group, field.key)]?.let { field.key to it }
@@ -143,11 +150,13 @@ class ServerSettingsViewModel @Inject constructor(
         val field = group.fields.firstOrNull { it.key == key } ?: return
         _state.update {
             val fullKey = draftKey(group, key)
-            val nextDrafts = if (field.kind == FieldKind.SECRET && value.content.isEmpty())
-                it.drafts - fullKey else it.drafts + (fullKey to value)
+            val nextDrafts = if (it.changes(group, field, value)) it.drafts + (fullKey to value) else it.drafts - fullKey
             it.copy(drafts = nextDrafts, error = null, message = null)
         }
     }
+
+    /** Forget the last save's outcome, which was about another group. */
+    fun clearStatus() = _state.update { it.copy(error = null, message = null) }
 
     fun discard(group: ServerSettingsGroup) {
         if (_state.value.loading || _state.value.saving != null) return

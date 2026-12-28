@@ -115,7 +115,7 @@ fun ServerDetailsScreen(
                     OutlinedTextField(
                         value = state.baseUrl,
                         onValueChange = viewModel::onBaseUrl,
-                        label = { Text("Server address") },
+                        label = { Text("Server Address") },
                         placeholder = { Text("https://cam.yourdomain.com") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
@@ -236,7 +236,7 @@ fun ServerDetailsScreen(
                         OutlinedTextField(
                             value = state.customHeaderName,
                             onValueChange = viewModel::onCustomHeaderName,
-                            label = { Text("Header name") },
+                            label = { Text("Header Name") },
                             placeholder = { Text("X-Api-Key") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -249,7 +249,7 @@ fun ServerDetailsScreen(
                         )
                         OutlinedSecureTextField(
                             state = rememberSyncedTextFieldState(state.customHeaderValue, viewModel::onCustomHeaderValue),
-                            label = { Text("Header value") },
+                            label = { Text("Header Value") },
                             textObfuscationMode = if (customHeaderValueVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                             onKeyboardAction = KeyboardActionHandler { viewModel.connect { onBack() } },
