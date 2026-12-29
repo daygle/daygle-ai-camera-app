@@ -125,12 +125,14 @@ class SessionManager {
 
     /**
      * The configured connection if [url] is on its server's host, else null.
-     * Reads one [SessionState], so the secrets returned always belong to the
-     * host that was checked.
+     * Also null for plain HTTP when the server is on HTTPS: its secrets must
+     * not travel unencrypted. Reads one [SessionState], so the secrets
+     * returned always belong to the host that was checked.
      */
     internal fun connectionFor(url: HttpUrl): Connection? {
         val state = sessionState
-        return state.connection.takeIf { state.baseUrl?.host == url.host }
+        val base = state.baseUrl ?: return null
+        return state.connection.takeIf { base.host == url.host && (url.isHttps || !base.isHttps) }
     }
 
     fun update(connection: Connection) {
@@ -245,17 +247,33 @@ class SessionManager {
         }
     }
 
-    private fun isCloudflareAccessRejection(response: Response): Boolean {
-        val finalUrl = response.request.url.toString().lowercase()
-        if (finalUrl.contains("cloudflareaccess") || finalUrl.contains("cf-access")) return true
+    /**
+     * Whether Cloudflare Access answered instead of the server: it redirects
+     * to its own sign-in page. Redirects are not followed, so only the
+     * `Location` header can name it, never the URL that was asked for.
+     */
+    internal fun isCloudflareAccessRejection(response: Response): Boolean {
         val location = response.header("Location").orEmpty().lowercase()
         if (location.contains("cloudflareaccess") || location.contains("cf-access")) return true
         return response.header("Cf-Access-Error") != null
     }
 
+    /** Sign in to the current connection. Callers hold [loginLock]. */
     private fun performLogin(): LoginResult {
         // One snapshot, so the credentials always belong to the address used.
         val state = sessionState
+        val result = signIn(state)
+        if (sessionState != state) {
+            // The user switched servers or signed out meanwhile. [update] had
+            // already cleared the cookies, so what is there now belongs to the
+            // old session, which the next sign-in would mistake for its own.
+            cookieManager.cookieStore.removeAll()
+            return LoginResult.Error(CONNECTION_CHANGED_MESSAGE)
+        }
+        return result
+    }
+
+    private fun signIn(state: SessionState): LoginResult {
         val base = state.baseUrl ?: return LoginResult.NotConfigured
         val conn = state.connection
         if (!conn.isConfigured) return LoginResult.NotConfigured
@@ -370,6 +388,9 @@ class SessionManager {
         private val UNCONFIGURED_BASE_URL = "http://localhost/".toHttpUrl()
         const val CLOUDFLARE_ACCESS_MESSAGE =
             "This server is protected by Cloudflare Access. Add your service token in settings to sign in."
+
+        private const val CONNECTION_CHANGED_MESSAGE =
+            "The connection was changed while signing in. Please try again."
 
         private const val SETUP_REQUIRED_MESSAGE =
             "This server has no administrator yet. Open it in a web browser to finish setting it up."

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import java.util.Locale
+import com.daygle.aicamera.ui.formatEventLabel
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -107,7 +107,7 @@ private fun DrawScope.drawDetections(
         drawRect(color.copy(alpha = BOX_ALPHA), Offset(dx, dy), Size(dw, dh), style = Stroke(stroke))
 
         val confidence = (detection.confidence * 100).roundToInt()
-        val label = "${titleCase(detection.label.ifBlank { "object" })} $confidence%"
+        val label = "${formatEventLabel(detection.label.ifBlank { "object" })} $confidence%"
         val labelY = if (dy > labelHeight + gap) dy - labelHeight - gap else dy + gap
         var pillX = dx + pill(label, color, dx, labelY) + gap
         when (detection.motionState) {
@@ -117,8 +117,3 @@ private fun DrawScope.drawDetections(
         detection.validTrackId?.let { pill("#$it", MOTION_COLOR, pillX, labelY) }
     }
 }
-
-private fun titleCase(text: String): String =
-    text.replace('_', ' ').split(' ').filter { it.isNotBlank() }.joinToString(" ") { word ->
-        word.replaceFirstChar { it.titlecase(Locale.getDefault()) }
-    }

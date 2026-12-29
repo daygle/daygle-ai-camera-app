@@ -1,6 +1,7 @@
 package com.daygle.aicamera.ui
 
 import com.daygle.aicamera.data.SessionManager
+import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.isMotionLabel
@@ -10,11 +11,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Locale
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.Locale
 
 class FormatTest {
 
@@ -92,9 +93,9 @@ class FormatTest {
     fun formatDetectionSummary_showsMotionShareWhenKnown() {
         val summary = formatDetectionSummary(
             listOf(
-                com.daygle.aicamera.data.model.Detection("person", 0.92),
-                com.daygle.aicamera.data.model.Detection("motion", 1.0, motionFraction = 0.034),
-                com.daygle.aicamera.data.model.Detection("motion", 0.5),
+                Detection("person", 0.92),
+                Detection("motion", 1.0, motionFraction = 0.034),
+                Detection("motion", 0.5),
             )
         )
         assertEquals("Person (92%), Motion (3.4%), Motion (50%)", summary)
@@ -126,5 +127,17 @@ class FormatTest {
         assertEquals("person", title(""""trigger_label": "person", "labels": ["cat"]"""))
         assertEquals("motion", title(""""trigger_label": "motion", "labels": []"""))
         assertEquals("dog_bark", title(""""trigger_label": "dog_bark", "labels": ["dog_bark"]"""))
+    }
+
+    @Test
+    fun formatDetectionSummary_roundsConfidence() {
+        // 0.29 * 100 is 28.999999999999996 in floating point.
+        assertEquals("Cat (29%)", formatDetectionSummary(listOf(Detection("cat", 0.29))))
+    }
+
+    @Test
+    fun aReplyThatIsNotJsonIsNotQuotedToTheUser() {
+        val error = runCatching { SessionManager.json.decodeFromString<Event>("<html>Sign in</html>") }.exceptionOrNull()!!
+        assertEquals("The server sent an unexpected response. Check the server address.", error.friendlyMessage())
     }
 }

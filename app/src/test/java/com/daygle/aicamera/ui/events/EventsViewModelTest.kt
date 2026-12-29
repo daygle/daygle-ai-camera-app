@@ -2,8 +2,10 @@ package com.daygle.aicamera.ui.events
 
 import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.model.AiVerdict
+import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Event
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EventsViewModelTest {
@@ -48,5 +50,14 @@ class EventsViewModelTest {
             EventsViewModel.applyLocalFilters(events, EventsFilter(selectedModes = setOf(mode))).map { it.id }
         assertEquals(listOf(1), ids("Object"))
         assertEquals(listOf(2), ids("Motion"))
+    }
+
+    @Test
+    fun aSoundEventWithoutDetectionsIsSummedUpFromItsMetadata() {
+        fun event(body: String) = json.decodeFromString<Event>("""{"id": 1, $body}""")
+        val sound = event(""""source": "sound", "metadata": {"label": "dog_bark", "confidence": 0.8}""")
+        assertEquals(listOf(Detection("dog_bark", 0.8)), sound.summaryDetections())
+        assertTrue(event(""""source": "sound", "metadata": {"label": "dog_bark"}""").summaryDetections().isEmpty())
+        assertTrue(event(""""source": "front", "metadata": {"label": "cat", "confidence": 0.8}""").summaryDetections().isEmpty())
     }
 }

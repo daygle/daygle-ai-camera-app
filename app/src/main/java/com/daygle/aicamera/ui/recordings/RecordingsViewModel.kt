@@ -1,6 +1,5 @@
 package com.daygle.aicamera.ui.recordings
 
-import com.daygle.aicamera.data.model.FalsePositiveFilter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -9,17 +8,18 @@ import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.FalsePositiveFilter
 import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.LibraryFacets
-import com.daygle.aicamera.data.model.forServer
-import com.daygle.aicamera.data.model.serverFiltersTagsApart
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.aiTags
+import com.daygle.aicamera.data.model.forServer
+import com.daygle.aicamera.data.model.isSoundLabel
+import com.daygle.aicamera.data.model.serverFiltersTagsApart
 import com.daygle.aicamera.ui.isContinuous
 import com.daygle.aicamera.ui.isMotion
 import com.daygle.aicamera.ui.isSound
-import com.daygle.aicamera.data.model.isSoundLabel
 import com.daygle.aicamera.ui.library.LibraryPager
 import com.daygle.aicamera.ui.library.RecordingSaveActions
 import com.daygle.aicamera.ui.library.TodayWindow

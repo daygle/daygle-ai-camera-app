@@ -21,15 +21,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daygle.aicamera.data.RecipientChannel
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.ui.components.RecipientPicker
@@ -52,14 +52,14 @@ fun NotificationsScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        viewModel.commit(enabled = granted) { }
+        viewModel.commit(enabled = granted)
     }
 
     fun enable() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            viewModel.commit(enabled = true) { }
+            viewModel.commit(enabled = true)
         }
     }
 
@@ -101,7 +101,7 @@ fun NotificationsScreen(
                     checked = state.enabled,
                     enabled = (state.canEnable || state.enabled) && !state.discovering,
                     onCheckedChange = { checked ->
-                        if (checked) enable() else viewModel.commit(enabled = false) { }
+                        if (checked) enable() else viewModel.commit(enabled = false)
                     }
                 )
             }
@@ -247,7 +247,7 @@ fun NotificationsScreen(
                     }
 
                     Button(
-                        onClick = { viewModel.save { } },
+                        onClick = viewModel::save,
                         enabled = state.canEnable && !state.discovering,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp)

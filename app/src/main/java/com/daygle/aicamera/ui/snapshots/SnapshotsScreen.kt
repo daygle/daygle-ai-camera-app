@@ -89,7 +89,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.daygle.aicamera.R
-import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.FaceFacets
 import com.daygle.aicamera.data.model.GroupFacet
@@ -111,23 +110,21 @@ import com.daygle.aicamera.ui.events.cameraDisplayName
 import com.daygle.aicamera.ui.events.dateRangeLabel
 import com.daygle.aicamera.ui.events.isMotionEvent
 import com.daygle.aicamera.ui.events.isSoundEvent
+import com.daygle.aicamera.ui.events.summaryDetections
 import com.daygle.aicamera.ui.formatDetectionSummary
 import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.formatTimestamp
+import com.daygle.aicamera.ui.library.AiTagFilterSection
 import com.daygle.aicamera.ui.library.DateRangeFilterDialog
 import com.daygle.aicamera.ui.library.FaceFilterChips
 import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
 import com.daygle.aicamera.ui.library.FalsePositiveMessages
 import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
-import com.daygle.aicamera.ui.library.AiTagFilterSection
 import com.daygle.aicamera.ui.library.GroupFilterSection
 import com.daygle.aicamera.ui.library.LoadMoreEffect
 import com.daygle.aicamera.ui.library.PagingFooter
 import com.daygle.aicamera.ui.library.emptyListMessage
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -599,18 +596,7 @@ private fun SnapshotRow(
                     )
                 }
 
-                val detectionsToShow = if (event.detections.isEmpty() && event.source == "sound") {
-                    val confidence = (event.metadata["confidence"] as? JsonPrimitive)?.doubleOrNull
-                    val label = (event.metadata["label"] as? JsonPrimitive)?.contentOrNull
-                    if (confidence != null && label != null) {
-                        listOf(Detection(label, confidence))
-                    } else {
-                        emptyList()
-                    }
-                } else {
-                    event.detections
-                }
-
+                val detectionsToShow = remember(event) { event.summaryDetections() }
                 if (detectionsToShow.isNotEmpty()) {
                     Text(
                         formatDetectionSummary(detectionsToShow),

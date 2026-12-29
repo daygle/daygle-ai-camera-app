@@ -96,19 +96,19 @@ import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.formatTimestamp
 import com.daygle.aicamera.ui.isMotion
 import com.daygle.aicamera.ui.isSound
+import com.daygle.aicamera.ui.library.AiTagFilterSection
 import com.daygle.aicamera.ui.library.DateRangeFilterDialog
 import com.daygle.aicamera.ui.library.FaceFilterChips
 import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
 import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
-import com.daygle.aicamera.ui.library.AiTagFilterSection
 import com.daygle.aicamera.ui.library.GroupFilterSection
 import com.daygle.aicamera.ui.library.LoadMoreEffect
 import com.daygle.aicamera.ui.library.PagingFooter
-import com.daygle.aicamera.ui.library.emptyListMessage
-import com.daygle.aicamera.ui.library.isToday
 import com.daygle.aicamera.ui.library.RecordingSaveButton
 import com.daygle.aicamera.ui.library.RecordingSaveMessages
+import com.daygle.aicamera.ui.library.emptyListMessage
+import com.daygle.aicamera.ui.library.isToday
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

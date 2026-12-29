@@ -1,10 +1,10 @@
 package com.daygle.aicamera.ui.player
 
 import com.daygle.aicamera.data.SessionManager
+import com.daygle.aicamera.data.model.GENERIC_TRIGGER_LABELS
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.SystemSettings
 import com.daygle.aicamera.data.model.TrackSample
-import com.daygle.aicamera.data.model.GENERIC_TRIGGER_LABELS
 import com.daygle.aicamera.ui.isSoundDetection
 import com.daygle.aicamera.ui.parseTimestamp
 import kotlinx.serialization.SerialName

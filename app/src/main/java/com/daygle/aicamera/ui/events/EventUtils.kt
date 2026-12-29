@@ -1,5 +1,6 @@
 package com.daygle.aicamera.ui.events
 
+import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.metadataDouble
 import com.daygle.aicamera.data.model.metadataString
@@ -16,6 +17,17 @@ internal fun isMotionEvent(event: Event): Boolean =
 
 internal fun isSoundEvent(event: Event): Boolean =
     isSoundDetection(event.source, event.triggerType, event.triggerLabel, event.detections.map { it.label })
+
+/**
+ * The detections a list row sums up. A sound event may carry none: what was
+ * heard, and how surely, is then in its metadata.
+ */
+internal fun Event.summaryDetections(): List<Detection> {
+    if (detections.isNotEmpty() || source != "sound") return detections
+    val label = metadataString("label") ?: return emptyList()
+    val confidence = metadataDouble("confidence") ?: return emptyList()
+    return listOf(Detection(label, confidence))
+}
 
 /** Behavioural-intelligence events (tripwires, loitering, unusual time-of-day). */
 internal fun Event.isBehaviourEvent(): Boolean =

@@ -1,11 +1,11 @@
 package com.daygle.aicamera.ui.snapshots
 
-import com.daygle.aicamera.ui.library.FalsePositiveActions
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.Event
+import com.daygle.aicamera.ui.library.FalsePositiveActions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

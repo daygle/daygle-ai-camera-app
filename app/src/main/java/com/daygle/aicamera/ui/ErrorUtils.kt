@@ -2,6 +2,7 @@ package com.daygle.aicamera.ui
 
 import com.daygle.aicamera.data.CloudflareAccessRequiredException
 import com.daygle.aicamera.data.toUserFriendlyMessage
+import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.HttpRetryException
@@ -16,6 +17,8 @@ fun Throwable.friendlyMessage(): String = when (this) {
     is HttpException -> httpStatusMessage(code())
     is HttpRetryException -> httpStatusMessage(responseCode())
     is IOException -> this.toUserFriendlyMessage()
+    // Not JSON (e.g. a proxy's own web page): the parser's message quotes the reply.
+    is SerializationException -> "The server sent an unexpected response. Check the server address."
     else -> message ?: "Something went wrong. Please try again."
 }
 

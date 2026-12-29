@@ -17,11 +17,11 @@ import androidx.core.view.WindowCompat
 import com.daygle.aicamera.data.AppPreferencesStore
 import com.daygle.aicamera.data.ThemeMode
 import com.daygle.aicamera.ui.LocalUse24Hour
+import com.daygle.aicamera.ui.findActivity
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
-import com.daygle.aicamera.ui.findActivity
 
 private val Accent = Color(0xFF00A3FF)
 private val AccentDark = Color(0xFF0084D1)

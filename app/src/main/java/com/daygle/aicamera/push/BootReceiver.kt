@@ -3,6 +3,7 @@ package com.daygle.aicamera.push
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,7 +24,7 @@ class BootReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 // Never let a boot-time sync failure crash the app; the
                 // keep-alive worker retries once the app is running.
-                android.util.Log.w("BootReceiver", "Push sync after boot failed: ${e.message}")
+                Log.w("BootReceiver", "Push sync after boot failed: ${e.message}")
             } finally {
                 pending.finish()
             }

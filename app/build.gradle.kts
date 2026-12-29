@@ -35,10 +35,6 @@ android {
         targetSdk = 37
         versionCode = gitVersionCode
         versionName = gitVersionName
-
-        vectorDrawables {
-            useSupportLibrary = true
-        }
     }
 
     // Release signing: credentials come from environment variables (CI secrets)
@@ -155,11 +151,11 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.datasource.okhttp)
 
-    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.work.runtime)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
-    implementation(libs.hilt.navigation.compose)
+    implementation(libs.hilt.lifecycle.viewmodel.compose)
 
     debugImplementation(libs.androidx.ui.tooling)
 

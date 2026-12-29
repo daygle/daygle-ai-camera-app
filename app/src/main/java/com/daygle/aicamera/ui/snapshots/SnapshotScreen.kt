@@ -1,6 +1,5 @@
 package com.daygle.aicamera.ui.snapshots
 
-import com.daygle.aicamera.ui.library.FalsePositiveMessages
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -23,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daygle.aicamera.ui.components.ZoomableImage
+import com.daygle.aicamera.ui.library.FalsePositiveMessages
 
 /**
  * Standalone full-screen viewer for one event's annotated snapshot. Reached by
