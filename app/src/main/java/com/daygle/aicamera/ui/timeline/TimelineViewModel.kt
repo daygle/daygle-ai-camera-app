@@ -1,7 +1,5 @@
 package com.daygle.aicamera.ui.timeline
 
-import com.daygle.aicamera.ui.library.endOfDayIso
-import com.daygle.aicamera.ui.library.startOfDayIso
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
@@ -13,6 +11,8 @@ import com.daygle.aicamera.ui.friendlyMessage
 import com.daygle.aicamera.ui.isContinuous
 import com.daygle.aicamera.ui.isMotion
 import com.daygle.aicamera.ui.isSound
+import com.daygle.aicamera.ui.library.endOfDayIso
+import com.daygle.aicamera.ui.library.startOfDayIso
 import com.daygle.aicamera.ui.parseTimestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -121,8 +121,8 @@ class TimelineViewModel @Inject constructor(
     private var cameraId: String? = null
     private var loadJob: Job? = null
 
-    // The last loaded day, kept so toggling Alert Only or a camera re-filters it locally
-    // instead of refetching (the server flags alerted clips per segment).
+    // The last loaded day, kept so Alert Only, a camera or a time range re-filters it
+    // locally instead of refetching (the server flags alerted clips per segment).
     private var lastTimeline: TimelineDay? = null
     private var lastRecordings: List<Recording>? = null
 
@@ -138,7 +138,7 @@ class TimelineViewModel @Inject constructor(
     fun setTimeRange(start: LocalTime, end: LocalTime) {
         startTime = start
         endTime = end
-        load()
+        refilter()
     }
 
     fun setAlertOnly(value: Boolean) {
@@ -159,14 +159,21 @@ class TimelineViewModel @Inject constructor(
                 rebuilt != null && current is TimelineUiState.Ready ->
                     TimelineUiState.Ready(rebuilt.copy(refreshing = current.data.refreshing))
                 current is TimelineUiState.Ready ->
-                    TimelineUiState.Ready(current.data.copy(alertOnly = alertOnly, cameraId = cameraId))
+                    TimelineUiState.Ready(
+                        current.data.copy(
+                            alertOnly = alertOnly,
+                            cameraId = cameraId,
+                            startTime = startTime,
+                            endTime = endTime,
+                        )
+                    )
                 else -> current
             }
         }
     }
 
     fun load() {
-        // Do not rebuild old rows with the new day/time range while loading.
+        // Do not rebuild the old day's rows under the new date while loading.
         lastTimeline = null
         lastRecordings = null
         _state.update { current ->

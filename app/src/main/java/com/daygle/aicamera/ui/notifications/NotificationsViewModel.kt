@@ -11,10 +11,10 @@ import com.daygle.aicamera.data.NotificationSettingsStore
 import com.daygle.aicamera.data.RecipientChannel
 import com.daygle.aicamera.data.defaultPushRecipients
 import com.daygle.aicamera.data.followServerSettings
-import com.daygle.aicamera.data.sameNtfyEndpoint
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.data.onlineStatus
 import com.daygle.aicamera.data.recipientOptions
+import com.daygle.aicamera.data.sameNtfyEndpoint
 import com.daygle.aicamera.data.serverErrorDetail
 import com.daygle.aicamera.data.suspendRunCatching
 import com.daygle.aicamera.push.NtfyService
@@ -304,17 +304,15 @@ class NotificationsViewModel @Inject constructor(
     }
 
     /** Persist the config and start/stop the listener. [enabled] reflects the switch. */
-    fun commit(enabled: Boolean, onSaved: (Boolean) -> Unit) {
+    fun commit(enabled: Boolean) {
         touchedFields += Field.ENABLED
-        persist(enabled, onSaved)
+        persist(enabled)
     }
 
     /** Save the current settings without changing whether alerts are enabled. */
-    fun save(onSaved: (Boolean) -> Unit) {
-        persist(null, onSaved)
-    }
+    fun save() = persist(null)
 
-    private fun persist(requestedEnabled: Boolean?, onSaved: (Boolean) -> Unit) {
+    private fun persist(requestedEnabled: Boolean?) {
         val enabledBefore = _state.value.enabled
         if (requestedEnabled != null) {
             _state.update { it.copy(enabled = requestedEnabled && it.canEnable) }
@@ -346,8 +344,6 @@ class NotificationsViewModel @Inject constructor(
             suspendRunCatching {
                 store.save(config)
                 PushController.sync(getApplication<Application>(), resync = true)
-            }.onSuccess {
-                onSaved(config.enabled)
             }.onFailure {
                 Log.w(TAG, "Could not save the alert settings", it)
                 _state.update { s -> s.copy(enabled = previousEnabled, message = "Couldn't save the alert settings. Try again.") }

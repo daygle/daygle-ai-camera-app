@@ -329,8 +329,8 @@ class NtfyService : Service() {
                     // Messages and keepalives carry the server's clock;
                     // remember the latest as the resume point. Not `open`:
                     // it arrives before a replay, which could still be cut off.
-                    if (message.event != "open" && message.time > (resumePoint?.serverTime ?: 0)) {
-                        resumePoint = ResumePoint(subscription, message.time)
+                    if (message.event != "open") {
+                        resumePoint = resumePoint.advancedTo(subscription, message.time)
                     }
                     if (message.event == "message" && seenMessages.add(message.id)) {
                         postAlert(message)
@@ -542,7 +542,17 @@ internal fun streamUrl(config: NotificationConfig): HttpUrl? {
  * cached messages from that second on, so alerts published during a dropped
  * connection still arrive; a changed subscription starts fresh.
  */
-private data class ResumePoint(val subscription: String, val serverTime: Long)
+internal data class ResumePoint(val subscription: String, val serverTime: Long)
+
+/**
+ * The resume point after [subscription]'s server reported [serverTime]. Within
+ * one subscription it only moves forward; one from another subscription is
+ * replaced, as that server's clock says nothing about this one's.
+ */
+internal fun ResumePoint?.advancedTo(subscription: String, serverTime: Long): ResumePoint? {
+    val seen = this?.takeIf { it.subscription == subscription }?.serverTime ?: 0
+    return if (serverTime > seen) ResumePoint(subscription, serverTime) else this
+}
 
 /**
  * A bounded set of the most recent message ids. [add] returns false for an id

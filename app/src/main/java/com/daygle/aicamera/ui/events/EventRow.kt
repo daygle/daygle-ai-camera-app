@@ -49,7 +49,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.aiVerification
@@ -60,9 +59,6 @@ import com.daygle.aicamera.ui.components.InsightChips
 import com.daygle.aicamera.ui.formatDetectionSummary
 import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.formatTimestamp
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 
 @Composable
 internal fun EventRow(
@@ -80,16 +76,7 @@ internal fun EventRow(
     val isMotion = isMotionEvent(event)
     val isBehaviour = event.isBehaviourEvent()
 
-    val detectionsToShow = if (event.detections.isEmpty() && event.source == "sound") {
-        listOfNotNull(
-            (event.metadata["confidence"] as? JsonPrimitive)?.doubleOrNull?.let { confidence ->
-                (event.metadata["label"] as? JsonPrimitive)?.contentOrNull?.let { Detection(it, confidence) }
-            }
-        )
-    } else {
-        event.detections
-    }
-
+    val detectionsToShow = remember(event) { event.summaryDetections() }
     val description = remember(event) { event.aiDescription() }
     val faces = remember(event) { event.faceIdentities() }
     val verdict = remember(event) { event.aiVerification() }

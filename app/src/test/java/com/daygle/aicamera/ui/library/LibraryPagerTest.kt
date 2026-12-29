@@ -200,4 +200,48 @@ class LibraryPagerTest {
         assertNull(startOfDayIso(null))
         assertNull(endOfDayIso(null))
     }
+
+    @Test
+    fun aRoundOfFailedReChecksStillReportsAChangeSoTheNextRoundStarts() {
+        var changes = 0
+        val pager = LibraryPager<Pair<Int, String>>(scope, idOf = { it.first }) { changes++ }
+        pager.reload({ Result.success(Page(listOf(1 to "preparing"))) })
+        val before = changes
+        pager.refreshStale(
+            isStale = { it.second == "preparing" },
+            fetchOne = { Result.failure(IOException("offline")) },
+            delayMs = 0,
+        )
+        assertEquals(before + 1, changes)
+        assertEquals(listOf(1 to "preparing"), pager.snapshot.items)
+    }
+
+    @Test
+    fun pollHeadDoesNotMixANewQueryIntoTheRowsOfTheLastOne() {
+        val pager = pager()
+        pager.reload(pages)
+        var online = false
+        pager.reload({ if (online) Result.success(Page(listOf(100, 50), nextCursor = "49")) else Result.failure(IOException("offline")) })
+        assertEquals(listOf(100, 99, 98), pager.snapshot.items)
+        assertNotNull(pager.snapshot.loadMoreError)
+
+        online = true
+        pager.pollHead()
+        assertEquals(listOf(100, 50), pager.snapshot.items)
+        assertEquals("49", pager.snapshot.nextCursor)
+        assertNull(pager.snapshot.loadMoreError)
+    }
+
+    @Test
+    fun pollHeadClearsTheErrorEvenWhenTheListIsEmpty() {
+        val pager = pager()
+        var online = false
+        pager.reload({ if (online) Result.success(Page(emptyList())) else Result.failure(IOException("offline")) })
+        assertNotNull(pager.snapshot.error)
+
+        online = true
+        pager.pollHead()
+        assertNull(pager.snapshot.error)
+        assertTrue(pager.snapshot.items.isEmpty())
+    }
 }

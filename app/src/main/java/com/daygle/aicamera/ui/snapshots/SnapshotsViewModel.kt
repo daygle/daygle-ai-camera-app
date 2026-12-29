@@ -1,7 +1,5 @@
 package com.daygle.aicamera.ui.snapshots
 
-import com.daygle.aicamera.ui.library.FalsePositiveActions
-import com.daygle.aicamera.data.model.FalsePositiveFilter
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -12,16 +10,19 @@ import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.FaceFacets
+import com.daygle.aicamera.data.model.FalsePositiveFilter
 import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.LibraryFacets
-import com.daygle.aicamera.data.model.forServer
-import com.daygle.aicamera.data.model.serverFiltersTagsApart
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.aiDescription
+import com.daygle.aicamera.data.model.forServer
+import com.daygle.aicamera.data.model.isSoundLabel
 import com.daygle.aicamera.data.model.metadataLabel
+import com.daygle.aicamera.data.model.serverFiltersTagsApart
+import com.daygle.aicamera.ui.events.filterCameraId
 import com.daygle.aicamera.ui.events.isMotionEvent
 import com.daygle.aicamera.ui.events.isSoundEvent
-import com.daygle.aicamera.data.model.isSoundLabel
+import com.daygle.aicamera.ui.library.FalsePositiveActions
 import com.daygle.aicamera.ui.library.LibraryPager
 import com.daygle.aicamera.ui.library.TodayWindow
 import com.daygle.aicamera.ui.library.endOfDayIso
@@ -113,7 +114,7 @@ data class SnapshotsReady(
     /** Configured cameras, falling back to those seen in loaded snapshots. */
     val availableSources: List<String> by lazy {
         cameras.map { it.id }.ifEmpty {
-            snapshots.mapNotNull { it.source }.filter { it != "sound" && it != "rtsp" }.distinct().sorted()
+            snapshots.mapNotNull { it.filterCameraId() }.filter { it != "sound" && it != "rtsp" }.distinct().sorted()
         }
     }
 

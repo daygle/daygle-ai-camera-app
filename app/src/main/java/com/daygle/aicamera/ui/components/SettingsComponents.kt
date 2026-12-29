@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -141,9 +140,9 @@ fun SettingsDivider() {
 
 /**
  * A tappable settings row: title, optional subtitle, and an optional current
- * [value] shown in the primary colour. Ends in a chevron, a custom [action], or
- * a delete icon when [destructive]. No leading icon - the section's icon lives
- * in the card header.
+ * [value] shown in the primary colour. Ends in a custom [action], or a chevron
+ * when tappable; [destructive] draws the title in the error colour. No leading
+ * icon - the section's icon lives in the card header.
  */
 @Composable
 fun SettingsRow(
@@ -196,22 +195,12 @@ fun SettingsRow(
             action()
         } else if (onClick != null) {
             Spacer(Modifier.width(12.dp))
-            if (destructive) {
-                Icon(
-                    imageVector = Icons.Default.DeleteForever,
-                    contentDescription = null,
-                    tint = if (enabled) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                    modifier = Modifier.size(20.dp),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }

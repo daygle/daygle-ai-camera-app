@@ -66,10 +66,10 @@ class LibraryPager<T>(
     }
 
     /**
-     * Load the first page of a new query. With [keepItems] the current rows
-     * stay visible behind a refresh indicator instead of a full-screen spinner.
+     * Load the first page of a new query. Rows already loaded stay visible
+     * behind a refresh indicator instead of a full-screen spinner.
      */
-    fun reload(fetch: suspend (cursor: String?) -> Result<Page<T>>, keepItems: Boolean = true) {
+    fun reload(fetch: suspend (cursor: String?) -> Result<Page<T>>) {
         this.fetch = fetch
         reloadJob?.cancel()
         moreJob?.cancel()
@@ -79,7 +79,7 @@ class LibraryPager<T>(
         reloadFailed = false
         autoPages = 0
         staleChecks.clear()
-        val showRows = keepItems && !snapshot.initialLoading && snapshot.error == null
+        val showRows = !snapshot.initialLoading && snapshot.error == null
         publish(
             if (showRows) snapshot.copy(refreshing = true, loadingMore = false, loadMoreError = null)
             else PagerSnapshot(initialLoading = true)
@@ -156,20 +156,26 @@ class LibraryPager<T>(
      * When the page shares no row with the list and more follow it, over a
      * page of rows arrived since the last poll (e.g. overnight). Prepending
      * would leave a gap that no cursor covers, so the list starts over from
-     * that page instead.
+     * that page instead. It also starts over when the first page never loaded,
+     * or when a refresh failed: the rows shown then belong to the last query,
+     * and must not be mixed with this one's.
      */
     fun pollHead() {
         val fetch = fetch ?: return
         if (snapshot.initialLoading || reloadJob?.isActive == true || headJob?.isActive == true) return
         headJob = scope.launch {
             val page = fetch(null).getOrNull() ?: return@launch
+            if (reloadFailed || snapshot.error != null) {
+                startOver(page)
+                return@launch
+            }
             val known = snapshot.items.mapTo(HashSet(), idOf)
             val added = page.items.filter { idOf(it) !in known }
             if (added.isEmpty()) return@launch
             if (added.size == page.items.size && page.nextCursor != null) {
                 startOver(page)
             } else {
-                publish(snapshot.copy(items = added + snapshot.items, error = null))
+                publish(snapshot.copy(items = added + snapshot.items))
             }
         }
     }
@@ -193,8 +199,9 @@ class LibraryPager<T>(
      * (e.g. a clip the server is still writing) and swap in the fresh copies.
      * A no-op while a refresh is pending or no row matches, so callers can
      * call it on every change to keep checking until none match. A failed
-     * fetch keeps the old row, and a row is given up on after
-     * [MAX_STALE_CHECKS] rounds (e.g. a clip whose file never arrives).
+     * fetch keeps the old row (and still reports a change, so that a round in
+     * which every fetch failed is followed by another), and a row is given up
+     * on after [MAX_STALE_CHECKS] rounds (e.g. a clip whose file never arrives).
      */
     fun refreshStale(
         isStale: (T) -> Boolean,
@@ -214,7 +221,7 @@ class LibraryPager<T>(
             delay(delayMs)
             val fresh = ids.mapNotNull { id -> fetchOne(id).getOrNull() }
             staleJob = null
-            replace(fresh)
+            if (fresh.isEmpty()) publish(snapshot) else replace(fresh)
         }
     }
 

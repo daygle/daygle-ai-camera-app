@@ -45,13 +45,13 @@ import com.daygle.aicamera.data.model.FaceFacets
 import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.ui.components.aiVerdictIcon
 import com.daygle.aicamera.ui.formatEventLabel
+import com.daygle.aicamera.ui.library.AiTagFilterSection
 import com.daygle.aicamera.ui.library.ChipRow
 import com.daygle.aicamera.ui.library.DateRangeFilterDialog
 import com.daygle.aicamera.ui.library.FaceFilterChips
 import com.daygle.aicamera.ui.library.FalsePositiveFilterChips
 import com.daygle.aicamera.ui.library.FilterChips
 import com.daygle.aicamera.ui.library.FilterSection
-import com.daygle.aicamera.ui.library.AiTagFilterSection
 import com.daygle.aicamera.ui.library.GroupFilterSection
 import com.daygle.aicamera.ui.library.LibraryFilterChip
 

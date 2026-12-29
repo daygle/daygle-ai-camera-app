@@ -50,4 +50,15 @@ class NtfyStreamUrlTest {
         // A comma inside a topic stays part of that topic.
         assertEquals("https://ntfy.sh/alerts,a%2Cb/json", streamUrl(both.copy(userTopic = "a,b")).toString())
     }
+
+    @Test
+    fun theResumePointMovesForwardAndStartsOverForAnotherSubscription() {
+        val first = (null as ResumePoint?).advancedTo("a", 200)
+        assertEquals(ResumePoint("a", 200), first)
+        assertEquals(first, first.advancedTo("a", 150))
+        assertEquals(ResumePoint("a", 201), first.advancedTo("a", 201))
+        // Another server's clock may be behind; its time still counts.
+        assertEquals(ResumePoint("b", 100), first.advancedTo("b", 100))
+        assertEquals(first, first.advancedTo("b", 0))
+    }
 }

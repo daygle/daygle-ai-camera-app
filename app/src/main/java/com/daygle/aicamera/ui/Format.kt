@@ -17,6 +17,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 /**
  * Whether times should be shown in 24-hour format, sourced from the app's
@@ -198,7 +199,7 @@ fun formatDetectionSummary(detections: List<Detection>): String =
         if (fraction != null && isMotionLabel(detection.label)) {
             "${formatEventLabel(detection.label)} (${formatMotionFraction(fraction)})"
         } else {
-            "${formatEventLabel(detection.label)} (${(detection.confidence * 100).toInt()}%)" +
+            "${formatEventLabel(detection.label)} (${(detection.confidence * 100).roundToInt()}%)" +
                 aiVerdictMark(detection.aiStatus) +
                 // A phone has no hover to show what the detector said, so a
                 // reclassified object names it: "Cat (55%) 🔄 was Dog".

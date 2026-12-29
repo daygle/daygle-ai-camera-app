@@ -88,10 +88,6 @@ internal class AuthInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        // Requests already re-sent after a re-login are never retried again;
-        // without this a server that keeps returning 401 (stale credentials,
-        // clock skew) would trap the app in an unbounded login/retry loop.
-        val alreadyRetried = request.header(RETRY_HEADER) != null
         val generationAtRequest = sessionGeneration.get()
         val response = chain.proceed(request)
 
@@ -102,21 +98,25 @@ internal class AuthInterceptor(
         }
 
         val isApiCall = request.url.pathSegments.contains("api")
-        if (!alreadyRetried && response.code == 401 && isApiCall && isConfigured()) {
+        if (response.code == 401 && isApiCall && isConfigured()) {
             val result = synchronized(loginLock) {
                 when {
                     sessionGeneration.get() != generationAtRequest -> LoginResult.Success
                     isWaitingAfterFailure() -> return response
                     else -> {
                         Log.w("AuthInterceptor", "401 on ${request.url.encodedPath}; attempting re-login")
-                        performLogin().also(::recordFailure)
+                        // Read first: a failure must not hold up a session that
+                        // the user started while this sign-in was running.
+                        val generation = sessionGeneration.get()
+                        performLogin().also { recordFailure(it, generation) }
                     }
                 }
             }
             if (result is LoginResult.Success) {
                 response.close()
                 Log.i("AuthInterceptor", "Re-login succeeded; retrying ${request.url.encodedPath}")
-                return chain.proceed(request.newBuilder().header(RETRY_HEADER, "1").build())
+                // Sent once more only: this answer is returned even if it is another 401.
+                return chain.proceed(request)
             }
             Log.w("AuthInterceptor", "Re-login failed: $result")
         }
@@ -129,7 +129,7 @@ internal class AuthInterceptor(
             nanoTime() - failure.atNanos < TimeUnit.SECONDS.toNanos(failure.waitSeconds)
     }
 
-    private fun recordFailure(result: LoginResult) {
+    private fun recordFailure(result: LoginResult, generation: Long) {
         val waitSeconds = when (result) {
             LoginResult.Success -> null
             LoginResult.InvalidCredentials -> REJECTED_WAIT_SECONDS
@@ -137,13 +137,10 @@ internal class AuthInterceptor(
                 ?: ERROR_WAIT_SECONDS
             LoginResult.NotConfigured -> null
         }
-        lastFailure = waitSeconds?.let { FailedLogin(sessionGeneration.get(), nanoTime(), it) }
+        lastFailure = waitSeconds?.let { FailedLogin(generation, nanoTime(), it) }
     }
 
     private companion object {
-        /** Marks a request that has already been retried after a re-login. */
-        const val RETRY_HEADER = "X-Daygle-Auth-Retry"
-
         /** Wrong credentials stay wrong until the user changes them. */
         const val REJECTED_WAIT_SECONDS = 60L
 

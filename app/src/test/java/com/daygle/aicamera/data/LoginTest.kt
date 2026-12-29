@@ -10,6 +10,7 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /** Signing in, against a tiny server that answers as Daygle does. */
@@ -23,8 +24,18 @@ class LoginTest {
     private fun form(error: String = "") =
         """<h1>Sign In</h1>$error<form><input type="hidden" name="csrf_token" value="tok"></form>"""
 
+    /** The request line of everything asked for, with the Cookie header sent along ("" for none). */
+    private val requests = CopyOnWriteArrayList<Pair<String, String>>()
+
+    /** Run by the server before it answers a request. */
+    @Volatile
+    private var beforeAnswer: (String) -> Unit = {}
+
+    private fun connection(password: String) =
+        Connection(baseUrl = "http://127.0.0.1:${socket.localPort}", username = "sam", password = password)
+
     /** Answers `GET /login`, `POST /login` and `GET /api/cameras` with (status, headers, body). */
-    private fun login(answers: Map<String, Triple<Int, String, String>>): LoginResult {
+    private fun serve(answers: Map<String, Triple<Int, String, String>>) {
         thread(isDaemon = true) {
             try {
                 while (true) socket.accept().use { answer(it, answers) }
@@ -32,8 +43,12 @@ class LoginTest {
                 // The test is over and closed the socket.
             }
         }
+    }
+
+    private fun login(answers: Map<String, Triple<Int, String, String>>): LoginResult {
+        serve(answers)
         val session = SessionManager()
-        session.update(Connection(baseUrl = "http://127.0.0.1:${socket.localPort}", username = "sam", password = "pw"))
+        session.update(connection("pw"))
         return runBlocking { session.login() }
     }
 
@@ -44,7 +59,10 @@ class LoginTest {
         val length = headers.firstOrNull { it.startsWith("Content-Length:", ignoreCase = true) }
             ?.substringAfter(':')?.trim()?.toInt() ?: 0
         repeat(length) { input.read() }
-        val (status, header, body) = answers.getValue("$method $path")
+        val request = "$method $path"
+        requests += request to headers.firstOrNull { it.startsWith("Cookie:", ignoreCase = true) }.orEmpty()
+        beforeAnswer(request)
+        val (status, header, body) = answers.getValue(request)
         client.getOutputStream().write(
             "HTTP/1.1 $status X\r\n${header}Content-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray(),
         )
@@ -88,6 +106,28 @@ class LoginTest {
             ),
         )
         assertEquals(LoginResult.InvalidCredentials, result)
+    }
+
+    @Test
+    fun aSignInOvertakenByAnotherConnectionLeavesNoSessionBehind() {
+        serve(
+            mapOf(
+                "GET /login" to Triple(200, "", form()),
+                "POST /login" to Triple(303, "Location: /\r\nSet-Cookie: session=old; Path=/\r\n", ""),
+                "GET /api/cameras" to Triple(200, "", "{}"),
+            ),
+        )
+        val session = SessionManager()
+        session.update(connection("old"))
+        // The user changes the password while the first sign-in is under way.
+        beforeAnswer = { if (it == "POST /login") session.update(connection("new")) }
+        assertTrue(runBlocking { session.login() } is LoginResult.Error)
+        assertEquals("Cookie: session=old", requests.last().second)
+
+        beforeAnswer = {}
+        requests.clear()
+        assertEquals(LoginResult.Success, runBlocking { session.login() })
+        assertEquals("GET /login" to "", requests.first())
     }
 
     @Test
