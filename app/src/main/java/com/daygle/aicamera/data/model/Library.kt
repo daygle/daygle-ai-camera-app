@@ -77,6 +77,9 @@ data class LibraryFacets(
     val faces: FaceFacets = FaceFacets(),
 )
 
+/** Marks a label choice as one of the server's object groups. */
+const val GROUP_FILTER_PREFIX = "group:"
+
 /** One of the server's object groups, such as "animal" for cats, dogs and birds. */
 @Serializable
 data class GroupFacet(
@@ -87,7 +90,7 @@ data class GroupFacet(
      * What the `label` parameter takes for the whole group. The prefix keeps it
      * apart from an object or AI tag with the same name.
      */
-    val filterValue: String get() = "group:$value"
+    val filterValue: String get() = GROUP_FILTER_PREFIX + value
 }
 
 @Serializable

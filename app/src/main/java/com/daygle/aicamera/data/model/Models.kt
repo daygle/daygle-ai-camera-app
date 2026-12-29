@@ -280,6 +280,10 @@ data class TimelineSegmentDto(
     @SerialName("trigger_type") val triggerType: String? = null,
     @SerialName("trigger_label") val triggerLabel: String? = null,
     val labels: List<String> = emptyList(),
+    @SerialName("ai_labels") val aiLabels: List<String> = emptyList(),
+    // The clip's events, for the AI tags they carry.
+    val event: Event? = null,
+    val events: List<Event> = emptyList(),
     // True when the clip fired an alert (servers that predate the flag omit it).
     val alerted: Boolean = false,
     @SerialName("timeline_start_seconds") val timelineStartSeconds: Double = 0.0,
@@ -292,6 +296,8 @@ data class TimelineResponse(
     val camera: TimelineCamera? = null,
     val cameras: List<TimelineCamera> = emptyList(),
     val day: String? = null,
+    /** Object group -> its members; empty on servers whose timeline can't be filtered by group. */
+    @SerialName("label_groups") val labelGroups: Map<String, List<String>> = emptyMap(),
     val recordings: List<TimelineSegmentDto> = emptyList(),
 )
 

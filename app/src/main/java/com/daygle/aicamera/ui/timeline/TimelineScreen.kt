@@ -27,10 +27,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,11 +41,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -79,6 +85,11 @@ import com.daygle.aicamera.ui.components.ErrorState
 import com.daygle.aicamera.ui.components.LoadingState
 import com.daygle.aicamera.ui.datePickerDate
 import com.daygle.aicamera.ui.datePickerMillis
+import com.daygle.aicamera.ui.formatEventLabel
+import com.daygle.aicamera.ui.library.AiTagFilterSection
+import com.daygle.aicamera.ui.library.FilterChips
+import com.daygle.aicamera.ui.library.FilterSection
+import com.daygle.aicamera.ui.library.GroupFilterSection
 import com.daygle.aicamera.ui.timeFormatter
 import java.time.LocalDate
 import java.time.LocalTime
@@ -104,7 +115,21 @@ fun TimelineScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf<String?>(null) } // "start" or "end"
+    var showFilterSheet by remember { mutableStateOf(false) }
     var minuteWidth by remember { mutableFloatStateOf(DEFAULT_MINUTE_WIDTH) }
+
+    if (showFilterSheet) {
+        (state as? TimelineUiState.Ready)?.data?.let { data ->
+            TimelineFilterSheet(
+                filter = data.filter,
+                options = data.options,
+                onToggleLabel = viewModel::toggleLabel,
+                onToggleAiTag = viewModel::toggleAiTag,
+                onClear = viewModel::clearFilter,
+                onDismiss = { showFilterSheet = false },
+            )
+        }
+    }
 
     if (showDatePicker) {
         val dateState = rememberDatePickerState(
@@ -262,14 +287,20 @@ fun TimelineScreen(
                     }
                 }
 
-                if (data.cameras.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = data.filter.isActive,
+                        onClick = { showFilterSheet = true },
+                        label = { Text(filterName(data.filter) ?: "All Objects") },
+                        leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = "Filter", modifier = Modifier.size(18.dp)) },
+                    )
+                    if (data.cameras.size > 1) {
                         FilterChip(
                             selected = data.cameraId == null,
                             onClick = { viewModel.setCamera(null) },
@@ -310,9 +341,22 @@ fun TimelineScreen(
                         }
                     }
 
+                    // Someone who picks "Cat" wants to see the cat: when no
+                    // match is in view, move to the first one.
+                    var shownFilter by rememberSaveable { mutableStateOf(filterName(data.filter)) }
+                    LaunchedEffect(data.filter, data.refreshing) {
+                        val chosen = filterName(data.filter)
+                        if (data.refreshing || chosen == shownFilter) return@LaunchedEffect
+                        shownFilter = chosen
+                        val pixelsPerMinute = with(density) { minuteWidth.dp.toPx() }
+                        val from = laneScroll.value / pixelsPerMinute
+                        val target = scrollMinute(data.allSegments, from, from + laneScroll.viewportSize / pixelsPerMinute)
+                        if (chosen != null && target != null) laneScroll.animateScrollTo((target * pixelsPerMinute).toInt())
+                    }
+
                     if (!hasSegments) {
                         EmptyState(
-                            (if (data.alertOnly) "No alerts on " else "No activity on ") + "${data.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))}.",
+                            emptyMessage(data) + "${data.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))}.",
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -375,6 +419,88 @@ fun TimelineScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The filter in words ("Cat", "Cat + Ladder"), or null when everything is shown. */
+private fun filterName(filter: TimelineFilter): String? =
+    listOfNotNull(filter.group ?: filter.label, filter.aiTag).map(::formatEventLabel)
+        .takeIf { it.isNotEmpty() }?.joinToString(" + ")
+
+private fun emptyMessage(data: TimelineReady): String {
+    val filtered = filterName(data.filter)
+    return when {
+        filtered != null && data.alertOnly -> "No $filtered alerts on "
+        filtered != null -> "No $filtered clips on "
+        data.alertOnly -> "No alerts on "
+        else -> "No activity on "
+    }
+}
+
+/** Where to scroll so a clip is in view; null when one already is, or there are none. */
+internal fun scrollMinute(segments: List<TimelineSegment>, fromMinute: Float, toMinute: Float): Float? {
+    if (segments.any { it.startMinute < toMinute && it.startMinute + it.durationMinutes > fromMinute }) return null
+    return segments.minOfOrNull { it.startMinute }?.let { (it - LEAD_IN_MINUTES).coerceAtLeast(0f) }
+}
+
+/** What to show on the lanes: one group, object or sound, and one AI tag. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimelineFilterSheet(
+    filter: TimelineFilter,
+    options: TimelineOptions,
+    onToggleLabel: (String) -> Unit,
+    onToggleAiTag: (String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val selected = setOfNotNull(filter.label)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Filters", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { onClear(); onDismiss() }) { Text("Clear All") }
+            }
+
+            if (options.isEmpty) {
+                Text("Nothing was detected on this day.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            GroupFilterSection(options.groups, selected, onToggleLabel)
+            if (options.objects.isNotEmpty()) {
+                FilterSection(title = "Object Activity", icon = Icons.Filled.FilterList) {
+                    FilterChips(options.objects, { it in selected }, onToggleLabel, ::formatEventLabel)
+                }
+            }
+            if (options.sounds.isNotEmpty()) {
+                FilterSection(title = "Sound Activity", icon = Icons.Filled.GraphicEq) {
+                    FilterChips(options.sounds, { it in selected }, onToggleLabel, ::formatEventLabel)
+                }
+            }
+            AiTagFilterSection(options.aiTags, filter.aiTag, onToggleAiTag)
+
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Text("Show Results")
             }
         }
     }
