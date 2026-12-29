@@ -53,6 +53,10 @@ data class TimelineReady(
     val cameras: List<TimelineCamera> = emptyList(),
     /** The camera shown, or null for all of them. */
     val cameraId: String? = null,
+    /** Only clips with this object, sound, group or AI tag are shown. */
+    val filter: TimelineFilter = TimelineFilter(),
+    /** What the shown cameras' clips can be filtered by. */
+    val options: TimelineOptions = TimelineOptions(),
 ) {
     val allSegments: List<TimelineSegment>
         get() = objectSegments + soundSegments + motionSegments + continuousSegments
@@ -63,7 +67,14 @@ internal data class TimelineDay(
     val cameras: List<TimelineCamera>,
     /** Camera id -> its clips. */
     val recordings: Map<String, List<TimelineSegmentDto>>,
+    /** The server's object groups -> their members. */
+    val groups: Map<String, List<String>> = emptyMap(),
 ) {
+    /** Recording id -> what the clip shows; read once for the day, as every filter change needs it. */
+    val contents: Map<Int, ClipContents> by lazy {
+        recordings.values.flatten().associate { it.id to it.contents() }
+    }
+
     /** The clips of [cameraId], or of every camera when it is null, oldest first. */
     fun clips(cameraId: String?): List<TimelineSegmentDto> =
         (if (cameraId != null) recordings[cameraId].orEmpty() else recordings.values.flatten())
@@ -89,7 +100,7 @@ internal suspend fun loadTimelineDay(
     for ((id, result) in others) {
         recordings[id] = result.getOrElse { return Result.failure(it) }.recordings
     }
-    return Result.success(TimelineDay(first.cameras, recordings))
+    return Result.success(TimelineDay(first.cameras, recordings, first.labelGroups))
 }
 
 sealed interface TimelineUiState {
@@ -119,9 +130,10 @@ class TimelineViewModel @Inject constructor(
     private var endTime: LocalTime = LocalTime.MAX
     private var alertOnly: Boolean = false
     private var cameraId: String? = null
+    private var filter = TimelineFilter()
     private var loadJob: Job? = null
 
-    // The last loaded day, kept so Alert Only, a camera or a time range re-filters it
+    // The last loaded day, kept so Alert Only, a camera, an object or a time range re-filters it
     // locally instead of refetching (the server flags alerted clips per segment).
     private var lastTimeline: TimelineDay? = null
     private var lastRecordings: List<Recording>? = null
@@ -152,6 +164,22 @@ class TimelineViewModel @Inject constructor(
         refilter()
     }
 
+    /** Show only clips with this object, sound or group; picking it again clears it. */
+    fun toggleLabel(label: String) {
+        filter = filter.copy(label = label.takeIf { it != filter.label })
+        refilter()
+    }
+
+    fun toggleAiTag(tag: String) {
+        filter = filter.copy(aiTag = tag.takeIf { it != filter.aiTag })
+        refilter()
+    }
+
+    fun clearFilter() {
+        filter = TimelineFilter()
+        refilter()
+    }
+
     private fun refilter() {
         val rebuilt = lastTimeline?.let(::buildReady) ?: lastRecordings?.let(::buildReadyFromRecordings)
         _state.update { current ->
@@ -163,6 +191,7 @@ class TimelineViewModel @Inject constructor(
                         current.data.copy(
                             alertOnly = alertOnly,
                             cameraId = cameraId,
+                            filter = filter,
                             startTime = startTime,
                             endTime = endTime,
                         )
@@ -243,8 +272,10 @@ class TimelineViewModel @Inject constructor(
         // A picked camera that has since been removed must not hide the rest.
         if (timeline.cameras.none { it.id == cameraId }) cameraId = null
 
-        timeline.clips(cameraId).forEach { dto ->
+        val clips = timeline.clips(cameraId)
+        clips.forEach { dto ->
             if (alertOnly && !dto.alerted) return@forEach
+            if (!filter.matches(timeline.contents.getValue(dto.id), timeline.groups)) return@forEach
             val segment = dto.toSegment() ?: return@forEach
             if (!inTimeRange(segment.startMinute * 60f)) return@forEach
             when {
@@ -266,6 +297,8 @@ class TimelineViewModel @Inject constructor(
             continuousSegments = continuous,
             cameras = timeline.cameras,
             cameraId = cameraId,
+            filter = filter,
+            options = timelineOptions(clips.map { timeline.contents.getValue(it.id) }, timeline.groups, filter),
         )
     }
 
@@ -276,19 +309,22 @@ class TimelineViewModel @Inject constructor(
         val motions = mutableListOf<TimelineSegment>()
         val continuous = mutableListOf<TimelineSegment>()
 
-        recordings.forEach { recording ->
-            if (alertOnly && recording.events.none { it.alerted }) return@forEach
-            val startTs = parseTimestamp(recording.startedAt) ?: return@forEach
+        val contents = recordings.map { it.contents() }
+
+        recordings.forEachIndexed { index, recording ->
+            if (alertOnly && recording.events.none { it.alerted }) return@forEachIndexed
+            if (!filter.matches(contents[index], emptyMap())) return@forEachIndexed
+            val startTs = parseTimestamp(recording.startedAt) ?: return@forEachIndexed
 
             // Normalize to the device's local zone so the day boundary, the
             // time-range filter, and the on-screen position all agree, no matter
             // what offset the server timestamp carries.
             val localTs = startTs.atZoneSameInstant(zone)
 
-            if (localTs.toLocalDate() != selectedDate) return@forEach
+            if (localTs.toLocalDate() != selectedDate) return@forEachIndexed
 
             val time = localTs.toLocalTime()
-            if (time.isBefore(startTime) || time.isAfter(endTime)) return@forEach
+            if (time.isBefore(startTime) || time.isAfter(endTime)) return@forEachIndexed
 
             val segment = TimelineSegment(
                 recordingId = recording.id,
@@ -313,6 +349,8 @@ class TimelineViewModel @Inject constructor(
             motionSegments = motions,
             alertOnly = alertOnly,
             continuousSegments = continuous,
+            filter = filter,
+            options = timelineOptions(contents, emptyMap(), filter),
         )
     }
 
