@@ -400,6 +400,7 @@ fun TimelineScreen(
                                 icon = Icons.AutoMirrored.Filled.DirectionsRun,
                                 segments = data.motionSegments,
                                 color = MaterialTheme.colorScheme.secondary,
+                                labelColors = barColors,
                                 locale = locale,
                                 scrollState = laneScroll,
                                 minuteWidth = minuteWidth,
@@ -521,7 +522,7 @@ private fun TimelineLane(
     minuteWidth: Float,
     onMinuteWidthChange: (Float) -> Unit,
     onSegmentClick: (Int) -> Unit,
-    /** The bars whose object or sound is in here have that colour instead of [color]. */
+    /** The bars whose [TimelineSegment.label] is in here have that colour instead of [color]. */
     labelColors: Map<String, Color> = emptyMap(),
 ) {
     // The gesture detector below is installed once; read the latest width and

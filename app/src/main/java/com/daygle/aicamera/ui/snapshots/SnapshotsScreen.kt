@@ -575,7 +575,7 @@ private fun SnapshotRow(
                     )
                     when {
                         isSound -> EventTypeBadge("Sound", itemColors(colorLabel, isSound = true, isMotion = false))
-                        isMotion -> EventTypeBadge("Motion", itemColors(null, isSound = false, isMotion = true))
+                        isMotion -> EventTypeBadge("Motion", itemColors(colorLabel, isSound = false, isMotion = true))
                     }
                 }
 

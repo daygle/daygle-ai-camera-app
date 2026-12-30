@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 
-/** The colours chosen on the server by label (`person`, `dog_bark`), provided at the app root. */
+/** The colours chosen on the server by label (`person`, `dog_bark`, `motion`), provided at the app root. */
 val LocalLabelColors = compositionLocalOf<Map<String, Color>> { emptyMap() }
 
 /** What an item's type icon or badge is drawn in. */
