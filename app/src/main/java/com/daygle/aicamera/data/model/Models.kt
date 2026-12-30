@@ -378,6 +378,18 @@ data class AuthUser(
     val isAdmin: Boolean get() = role == "admin"
 }
 
+/** Someone the server can recognize by their face (`GET /api/persons`, admins only). */
+@Serializable
+data class EnrolledPerson(
+    val id: Int = 0,
+    val name: String = "",
+    /** Null when the server doesn't say. */
+    @SerialName("face_count") val faceCount: Int? = null,
+)
+
+@Serializable
+data class EnrolledPeople(val persons: List<EnrolledPerson> = emptyList())
+
 /**
  * A Daygle user from `GET /api/users` (admins only), as far as picking email
  * and push recipients needs. `is_active` arrives as `1`/`0` from that endpoint and as

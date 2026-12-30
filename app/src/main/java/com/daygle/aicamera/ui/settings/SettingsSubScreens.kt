@@ -254,7 +254,7 @@ fun AboutScreen(
 internal fun <T> SelectionDialog(
     title: String,
     options: List<Pair<T, String>>,
-    selectedKey: T,
+    selectedKey: T?,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
     unavailable: Map<T, String> = emptyMap(),

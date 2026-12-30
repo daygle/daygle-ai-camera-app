@@ -1,6 +1,7 @@
 package com.daygle.aicamera.data
 
 import com.daygle.aicamera.data.model.AppUser
+import com.daygle.aicamera.data.model.EnrolledPerson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -23,7 +24,8 @@ import java.util.Locale
  * The alerts live inside the server's whole camera config (`GET/PUT
  * /api/cameras`) and face rules. The app edits that JSON in place and changes
  * nothing but the delivery, recipient lists, times, schedules, cooldown and AI
- * Verify of the alerts it touches, so settings the app doesn't model survive the round trip.
+ * Verify of the alerts it touches, and which people have alerts, so settings
+ * the app doesn't model survive the round trip.
  */
 
 enum class RecipientChannel { EMAIL, PUSH }
@@ -61,6 +63,10 @@ data class AlertTarget(
     val schedules: Int = 0,
     /** Null for alerts the vision model has nothing to check in. */
     val verify: AiVerify? = null,
+    /** The enrolled person it is about. Null for unknown people, and alerts not about people. */
+    val person: String? = null,
+    /** It is about people, in a zone where the server doesn't look for faces. */
+    val facesOff: Boolean = false,
 ) {
     /** Whether the server lets it have times. */
     val timed: Boolean get() = source == AlertSource.CAMERAS
@@ -219,7 +225,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
     cameraOffline?.let { targets += cameraOfflineTarget(it) }
     val cameraNames = mutableMapOf<String, String>()
     val zoneNames = mutableMapOf<String, String>()
-    val zoneNamesByCamera = mutableMapOf<Pair<String, String>, String>()
+    val places = alertPlaces(cameras)
     fun add(
         source: AlertSource,
         path: List<Any>,
@@ -232,6 +238,8 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
         detected: Pair<String, String>? = null,
         schedules: Int = 0,
         verify: AiVerify? = null,
+        person: String? = null,
+        facesOff: Boolean = false,
     ) {
         targets += AlertTarget(
             key = source.name + path.joinToString("/", prefix = ":"),
@@ -245,6 +253,8 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
             cooldown = (holder["cooldown_seconds"] as? JsonPrimitive)?.doubleOrNull,
             schedules = schedules,
             verify = verify,
+            person = person,
+            facesOff = facesOff,
         )
     }
     cameras.forEachIndexed { ci, cameraElement ->
@@ -256,10 +266,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
         detection["zones"].arr()?.forEachIndexed zones@{ zi, zoneElement ->
             val zone = zoneElement.obj() ?: return@zones
             val zoneName = zone.str("name") ?: "Zone ${zi + 1}"
-            zone.str("id")?.let { zoneId ->
-                zoneNames[zoneId] = zoneName
-                cameraId?.let { zoneNamesByCamera[it to zoneId] = zoneName }
-            }
+            zone.str("id")?.let { zoneNames[it] = zoneName }
             val scope = "$cameraName · $zoneName"
             zone["object_rules"].arr()?.forEachIndexed rules@{ ri, ruleElement ->
                 val rule = ruleElement.obj() ?: return@rules
@@ -303,16 +310,86 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
         val rule = ruleElement.obj() ?: return@forEachIndexed
         val camera = rule.str("camera_id")?.let { cameraNames[it] ?: it } ?: "All cameras"
         val zoneId = rule.str("zone_id")
-        val zone = zoneId?.let { zid ->
-            rule.str("camera_id")?.let { zoneNamesByCamera[it to zid] } ?: zoneNames[zid] ?: zid
-        }
+        val place = places.firstOrNull { it.cameraId == rule.str("camera_id") && it.zoneId == zoneId }
+        val zone = zoneId?.let { place?.zone ?: zoneNames[it] ?: it }
         add(
             AlertSource.FACE_RULES, listOf(fi),
             rule, "Person · " + (rule.str("name") ?: "Unknown"), listOfNotNull(camera, zone).joinToString(" · "),
-            rule.flag("email_enabled"), rule.flag("push_enabled"), inactive = rule.switchedOff,
+            rule.flag("email_enabled"), rule.flag("push_enabled"), inactive = rule.switchedOff || place?.off == true,
+            person = rule.str("person_id"), facesOff = place?.faces == false,
         )
     }
     return targets
+}
+
+/** A zone an alert for a person can be for. */
+data class AlertPlace(
+    val cameraId: String,
+    val zoneId: String,
+    val camera: String,
+    val zone: String,
+    val off: Boolean,
+    /** Whether the server looks for faces here. */
+    val faces: Boolean,
+)
+
+internal fun alertPlaces(cameras: JsonArray): List<AlertPlace> = cameras.flatMapIndexed { ci, element ->
+    val camera = element.obj()
+    val cameraId = camera?.str("id")
+    val detection = camera?.get("detection").obj()
+    val zones = detection?.get("zones").arr().orEmpty()
+    // Once one zone has Faces on, the server drops the faces outside those that do.
+    val scoped = zones.any { zone -> zone.obj()?.let { !it.switchedOff && it.detectsFaces } == true }
+    zones.mapIndexedNotNull { zi, zoneElement ->
+        val zone = zoneElement.obj()
+        val zoneId = zone?.str("id")
+        if (cameraId == null || zone == null || zoneId == null) return@mapIndexedNotNull null
+        // Without any, a zone lets through whatever it isn't limited to something else by.
+        val unlimited = !("monitor_objects" in zone && !zone.flag("monitor_objects")) &&
+            zone["object_labels"].arr().isNullOrEmpty() && detection?.get("object_labels").arr().isNullOrEmpty()
+        AlertPlace(
+            cameraId, zoneId, camera.str("name") ?: cameraId, zone.str("name") ?: "Zone ${zi + 1}",
+            off = zone.switchedOff, faces = zone.detectsFaces || (!scoped && unlimited),
+        )
+    }
+}
+
+private val JsonObject.detectsFaces: Boolean
+    get() = this["object_rules"].arr().orEmpty().any { rule -> rule.obj()?.let { it.str("label")?.lowercase(Locale.ROOT) == "face" && !it.switchedOff } == true }
+
+/** The server tells alerts for unknown people by their id alone. */
+private const val UNKNOWN_PERSON = "_unknown"
+
+/** Whether one of [faceRules] is already about [person] (null for unknown people) at [place], there alone or more widely. */
+internal fun hasPersonAlert(faceRules: JsonArray, place: AlertPlace, person: EnrolledPerson?): Boolean = faceRules.any { element ->
+    val rule = element.obj() ?: return@any false
+    val unknown = rule.str("id").orEmpty().let { it == UNKNOWN_PERSON || it.startsWith("$UNKNOWN_PERSON:") }
+    (rule.str("camera_id") ?: place.cameraId) == place.cameraId && (rule.str("zone_id") ?: place.zoneId) == place.zoneId &&
+        if (person == null) unknown else !unknown && rule.str("person_id") == person.id.toString()
+}
+
+/**
+ * [faceRules] with an alert for [person] (null for unknown people) at [place].
+ * As on the web page it starts out sending nothing. The server drops an alert
+ * whose id another has, so it gets its own.
+ */
+internal fun withPersonAlert(faceRules: JsonArray, place: AlertPlace, person: EnrolledPerson?): JsonArray {
+    val ids = faceRules.mapNotNull { it.obj()?.str("id") }.toSet()
+    val id = if (person == null) "$UNKNOWN_PERSON:${place.cameraId}:${place.zoneId}" else "zone:${place.zoneId}:person:${person.id}"
+    val added = mapOf(
+        "id" to JsonPrimitive(generateSequence(2) { it + 1 }.map { "$id-$it" }.let { sequenceOf(id) + it }.first { it !in ids }),
+        "person_id" to JsonPrimitive(person?.id?.toString()),
+        "name" to JsonPrimitive(person?.name ?: "Unknown Person"),
+        "enabled" to JsonPrimitive(true),
+        "email_enabled" to JsonPrimitive(false),
+        "push_enabled" to JsonPrimitive(false),
+        "email_recipients" to JsonPrimitive(""),
+        "push_recipients" to JsonArray(emptyList()),
+        "min_confidence" to JsonNull,
+        "camera_id" to JsonPrimitive(place.cameraId),
+        "zone_id" to JsonPrimitive(place.zoneId),
+    )
+    return JsonArray(faceRules + JsonObject(added))
 }
 
 /** Null for motion and faces, which the model doesn't check, and on servers without AI Verify. */
@@ -435,6 +512,8 @@ data class AlertConfig(
     val faceRules: JsonArray,
     /** Null when the server didn't send them; the screen then leaves them out. */
     val cameraOffline: JsonObject? = null,
+    /** Who can have an alert. Null when the server didn't say; the screen then adds none. */
+    val people: List<EnrolledPerson>? = null,
 ) {
     /** With the alert [target] is about as [target] has it, AI Verify aside. */
     fun with(target: AlertTarget): AlertConfig = when (target.source) {
@@ -456,3 +535,6 @@ internal fun canDeliver(channel: RecipientChannel, settings: JsonObject): Boolea
     val needed = if (channel == RecipientChannel.EMAIL) listOf("host", "from_address") else listOf("server_url", "topic")
     return settings.flag("enabled") && needed.all { settings.str(it) != null }
 }
+
+/** Whether the server can tell people apart, or tell that it doesn't know one, from its face recognition [settings]. */
+internal fun canRecognize(settings: JsonObject): Boolean = settings.flag("enabled") && settings.flag("model_loaded")

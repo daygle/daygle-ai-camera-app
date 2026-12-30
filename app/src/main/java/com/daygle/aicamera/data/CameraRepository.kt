@@ -361,6 +361,10 @@ class CameraRepository(
                 cameraOffline = suspendRunCatching { session.api.cameraOfflineSettings() }
                     .onFailure { Log.w(TAG, "Could not read camera offline alert settings", it) }
                     .getOrNull(),
+                // Optional too: without it alerts for people can't be added.
+                people = suspendRunCatching { session.api.enrolledPeople().persons }
+                    .onFailure { Log.w(TAG, "Could not read the enrolled people", it) }
+                    .getOrNull(),
             )
         }
     }
@@ -369,6 +373,11 @@ class CameraRepository(
     suspend fun undeliverableChannels(): Result<Set<RecipientChannel>> = suspendRunCatching {
         mapOf(RecipientChannel.EMAIL to ServerSettingsGroup.EMAIL, RecipientChannel.PUSH to ServerSettingsGroup.PUSH)
             .filterNot { (channel, group) -> canDeliver(channel, session.api.extendedServerSettings(group.route)) }.keys
+    }
+
+    /** Admin only: whether the server is recognizing faces. */
+    suspend fun recognizesPeople(): Result<Boolean> = suspendRunCatching {
+        canRecognize(session.api.extendedServerSettings(ServerSettingsGroup.FACE_RECOGNITION.route))
     }
 
     /**
