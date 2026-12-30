@@ -7,6 +7,8 @@ import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthUser
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.CameraHealthResponse
+import com.daygle.aicamera.data.model.CameraProfile
+import com.daygle.aicamera.data.model.CameraProfileRequest
 import com.daygle.aicamera.data.model.ConfidenceSuggestion
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
@@ -433,6 +435,17 @@ class CameraRepository(
             ServerSettingsGroup.GPU -> session.api.saveGpuSettings(csrf, origin, values)
             else -> session.api.saveExtendedServerSettings(group.route, csrf, origin, values)
         }
+    }
+
+    /** Admin only: the Day and Night profiles cameras choose from. */
+    suspend fun cameraProfiles(): Result<List<CameraProfile>> = suspendRunCatching { session.api.cameraProfiles().presets }
+
+    suspend fun createCameraProfile(profile: CameraProfileRequest): Result<CameraProfile> = withCsrf { csrf, origin ->
+        session.api.createCameraProfile(csrf, origin, profile)
+    }
+
+    suspend fun updateCameraProfile(id: String, profile: CameraProfileRequest): Result<CameraProfile> = withCsrf { csrf, origin ->
+        session.api.updateCameraProfile(csrf, origin, id, profile)
     }
 
     fun serverDashboardUrl(): String? = session.currentBaseUrl

@@ -22,6 +22,7 @@ import com.daygle.aicamera.ui.insights.AiInsightsScreen
 import com.daygle.aicamera.ui.notifications.NotificationsScreen
 import com.daygle.aicamera.ui.onboarding.OnboardingScreen
 import com.daygle.aicamera.ui.player.PlayerScreen
+import com.daygle.aicamera.ui.profiles.CameraProfilesScreen
 import com.daygle.aicamera.ui.settings.AboutScreen
 import com.daygle.aicamera.ui.settings.GeneralSettingsScreen
 import com.daygle.aicamera.ui.settings.NavigationSettingsScreen
@@ -42,6 +43,7 @@ private object Routes {
     const val SERVER_DETAILS = "server_details"
     const val SERVER_STATS = "server_stats"
     const val SERVER_SETTINGS = "server_settings"
+    const val CAMERA_PROFILES = "camera_profiles"
     const val ABOUT = "about"
     const val PLAYER = "player/{recordingId}"
     const val SNAPSHOT = "snapshot/{eventId}"
@@ -112,6 +114,7 @@ fun DaygleNavHost(
                             onOpenServerDetails = { navController.navigate(Routes.SERVER_DETAILS) },
                             onOpenServerStats = { navController.navigate(Routes.SERVER_STATS) },
                             onOpenServerSettings = { navController.navigate(Routes.SERVER_SETTINGS) },
+                            onOpenCameraProfiles = { navController.navigate(Routes.CAMERA_PROFILES) },
                             onOpenAbout = { navController.navigate(Routes.ABOUT) },
                             onSignOut = signOut,
                         )
@@ -139,6 +142,9 @@ fun DaygleNavHost(
                     }
                     composable(Routes.SERVER_SETTINGS) {
                         ServerSettingsScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable(Routes.CAMERA_PROFILES) {
+                        CameraProfilesScreen(onBack = { navController.popBackStack() })
                     }
                     composable(Routes.SERVER_STATS) {
                         ServerStatsScreen(onBack = { navController.popBackStack() })

@@ -218,7 +218,8 @@ internal fun ServerSettingsGroupPage(
         modifier = modifier,
         bottomBar = {
             SaveBar(
-                dirty = state.dirty(group),
+                canSave = state.dirty(group),
+                canDiscard = state.dirty(group),
                 saving = saving,
                 message = state.message,
                 error = state.error,
@@ -261,14 +262,17 @@ private fun <T> Rows(items: List<T>, row: @Composable (T) -> Unit) {
     }
 }
 
+/** The bar under a page whose edits are saved together: the last outcome, Discard and Save. */
 @Composable
-private fun SaveBar(
-    dirty: Boolean,
+internal fun SaveBar(
+    canSave: Boolean,
+    canDiscard: Boolean,
     saving: Boolean,
     message: String?,
     error: String?,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
+    saveLabel: String = "Save Changes",
 ) {
     // Opaque, so the settings don't show through as they scroll under the bar.
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
@@ -282,9 +286,9 @@ private fun SaveBar(
                 Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (dirty && !saving) TextButton(onClick = onDiscard) { Text("Discard") }
-                Button(onClick = onSave, enabled = dirty && !saving, modifier = Modifier.weight(1f)) {
-                    Text(if (saving) "Saving…" else "Save Changes")
+                if (canDiscard && !saving) TextButton(onClick = onDiscard) { Text("Discard") }
+                Button(onClick = onSave, enabled = canSave && !saving, modifier = Modifier.weight(1f)) {
+                    Text(if (saving) "Saving…" else saveLabel)
                 }
             }
         }
@@ -351,7 +355,7 @@ private fun SettingFieldRow(
                 onDismiss = { editing = false },
             )
             FieldKind.SECRET -> SecretDialog(field, raw, { onChange(JsonPrimitive(it)) }) { editing = false }
-            else -> ValueDialog(field, raw, { onChange(JsonPrimitive(it)) }) { editing = false }
+            else -> ValueDialog(field, raw, { onChange(JsonPrimitive(it)) }, { editing = false })
         }
     }
     val secret = field.kind == FieldKind.SECRET
@@ -364,8 +368,15 @@ private fun SettingFieldRow(
     )
 }
 
+/** Edits a value as text. [onUseDefault], if any, clears it back to the server's own setting. */
 @Composable
-private fun ValueDialog(field: SettingField, current: String, onSet: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun ValueDialog(
+    field: SettingField,
+    current: String,
+    onSet: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onUseDefault: (() -> Unit)? = null,
+) {
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(current, TextRange(current.length)))
     }
@@ -376,13 +387,14 @@ private fun ValueDialog(field: SettingField, current: String, onSet: (String) ->
             onDismiss()
         }
     }
-    EditDialog(field.label, valid, submit, onDismiss) { focus ->
+    EditDialog(field.label, valid, submit, onDismiss, onUseDefault) { focus ->
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
             suffix = field.unit?.let { unit -> { Text(unit) } },
             supportingText = field.hint?.let { hint -> { Text(hint) } },
-            isError = !valid,
+            // An unset value opens blank, which is not a mistake yet.
+            isError = !valid && (onUseDefault == null || text.text.isNotEmpty()),
             // Paths and lists can be long; show them whole.
             singleLine = field.kind == FieldKind.INTEGER || field.kind == FieldKind.DECIMAL,
             keyboardOptions = KeyboardOptions(
@@ -426,6 +438,7 @@ private fun EditDialog(
     canSet: Boolean,
     onSet: () -> Unit,
     onDismiss: () -> Unit,
+    onUseDefault: (() -> Unit)? = null,
     input: @Composable (FocusRequester) -> Unit,
 ) {
     val focus = remember { FocusRequester() }
@@ -435,6 +448,14 @@ private fun EditDialog(
         title = { Text(title) },
         text = { input(focus) },
         confirmButton = { TextButton(onClick = onSet, enabled = canSet) { Text("OK") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            if (onUseDefault != null) {
+                TextButton(onClick = {
+                    onUseDefault()
+                    onDismiss()
+                }) { Text("Global Default") }
+            }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
     )
 }

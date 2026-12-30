@@ -1,0 +1,148 @@
+package com.daygle.aicamera.ui.profiles
+
+import com.daygle.aicamera.data.SessionManager
+import com.daygle.aicamera.data.model.CameraProfile
+import com.daygle.aicamera.data.model.CameraProfileRequest
+import com.daygle.aicamera.data.model.CameraProfilesResponse
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CameraProfilesTest {
+
+    private val json = SessionManager.json
+
+    private val presets = json.decodeFromString<CameraProfilesResponse>(
+        """
+        {"presets": [
+            {"id": "balanced-day", "name": "Balanced (Day)", "builtin": true, "mode": "day",
+             "settings": {"detection_interval_seconds": 0.5, "motion_denoise": true}, "used_by": ["Front Door"]},
+            {"id": "yard-day", "name": "yard", "builtin": false, "mode": "day",
+             "settings": {"detection_interval_seconds": 1, "object_detection_tiling": "2x2", "future_setting": 7},
+             "used_by": ["Yard", "Shed"]},
+            {"id": "alley-day", "name": "Alley", "builtin": false, "mode": "day", "settings": {}, "used_by": []},
+            {"id": "balanced-night", "name": "Balanced (Night)", "builtin": true, "mode": "night", "settings": {}, "used_by": []}
+        ]}
+        """,
+    ).presets
+    private val builtIn = presets[0]
+    private val yard = presets[1]
+
+    private fun field(key: String) = profileSections.flatMap { it.fields }.first { it.key == key }
+
+    @Test
+    fun listsOwnProfilesBeforeBuiltInOnesPerMode() {
+        val state = CameraProfilesUiState(profiles = presets)
+        assertEquals(listOf("Alley", "yard", "Balanced (Day)"), state.profiles("day").map { it.name })
+        assertEquals(listOf("Balanced (Night)"), state.profiles("night").map { it.name })
+    }
+
+    @Test
+    fun builtInProfilesAreReadOnly() {
+        val editor = ProfileEditor(builtIn).copy(name = "Other")
+        assertTrue(editor.readOnly)
+        assertFalse(editor.changed)
+        assertFalse(editor.canSave)
+    }
+
+    @Test
+    fun requestKeepsUnknownSettingsAndDropsOnesSetToGlobalDefault() {
+        val editor = ProfileEditor(yard)
+            .withField(field("object_detection_tiling"), null)
+            .withField(field("motion_denoise"), JsonPrimitive(false))
+            .withField(field("detection_confirm_frames"), JsonPrimitive("3"))
+            .copy(name = " Yard ")
+        assertTrue(editor.canSave)
+        assertEquals(
+            """{"name":"Yard","mode":"day","settings":{"detection_interval_seconds":1,"future_setting":7,"motion_denoise":false,"detection_confirm_frames":3}}""",
+            json.encodeToString<CameraProfileRequest>(editor.request()),
+        )
+    }
+
+    @Test
+    fun puttingAValueBackIsNoChange() {
+        val interval = field("detection_interval_seconds")
+        val edited = ProfileEditor(yard).withField(interval, JsonPrimitive("2.5"))
+        assertTrue(edited.changed)
+        assertFalse(edited.withField(interval, JsonPrimitive("1.0")).changed)
+        // Out of range: ignored.
+        assertEquals(edited, edited.withField(interval, JsonPrimitive("99")))
+    }
+
+    @Test
+    fun newProfileNeedsANameOnly() {
+        val editor = ProfileEditor.new("night")
+        assertFalse(editor.canSave)
+        assertFalse(editor.changed)
+        assertFalse(editor.copy(name = "  ").canSave)
+        assertTrue(editor.copy(name = "Porch").canSave)
+        assertEquals("night", editor.request().mode)
+    }
+
+    @Test
+    fun duplicateStartsANewProfileFromTheSettingsOnScreen() {
+        val copy = ProfileEditor(builtIn).duplicate()
+        assertTrue(copy.isNew)
+        assertFalse(copy.readOnly)
+        assertEquals("Balanced Copy", copy.name)
+        assertEquals(builtIn.settings, copy.settings)
+        assertTrue(copy.canSave)
+        assertFalse(copy.changed)
+
+        val edited = ProfileEditor(yard).withField(field("motion_denoise"), JsonPrimitive(true)).duplicate()
+        assertEquals(JsonPrimitive(true), edited.settings["motion_denoise"])
+        assertTrue(edited.changed)
+
+        val long = ProfileEditor(yard.copy(name = "x".repeat(MAX_PROFILE_NAME))).duplicate()
+        assertEquals(MAX_PROFILE_NAME, long.name.length)
+    }
+
+    @Test
+    fun savedProfileReplacesTheListedOne() {
+        val editing = CameraProfilesUiState(profiles = presets, editor = ProfileEditor(yard), saving = true)
+        val saved = editing.saved(yard.copy(name = "Back Yard"), isNew = false)
+        assertNull(saved.editor)
+        assertFalse(saved.saving)
+        assertEquals(presets.size, saved.profiles.size)
+        assertEquals("Back Yard saved and applied to Yard, Shed.", saved.message)
+
+        val created = editing.saved(CameraProfile("porch-day", "Porch", "day"), isNew = true)
+        assertEquals(presets.size + 1, created.profiles.size)
+    }
+
+    @Test
+    fun namesTheValueASettingFallsBackTo() {
+        val defaults = JsonObject(mapOf(
+            "detection_interval_seconds" to JsonPrimitive(0.5),
+            "motion_denoise" to JsonPrimitive(true),
+        ))
+        assertEquals("Global Default (0.5 seconds)", field("detection_interval_seconds").globalDefault(defaults))
+        assertEquals("Global Default (Enabled)", field("motion_denoise").globalDefault(defaults))
+        assertEquals("Global Default", field("object_detection_tiling").globalDefault(defaults))
+    }
+
+    @Test
+    fun explainsSettingsThatAnotherOneMakesUnused() {
+        val scan = field("periodic_scan_interval_seconds")
+        val window = field("detection_confirm_window")
+        val none = JsonObject(emptyMap())
+        val defaults = JsonObject(mapOf(
+            "always_run_object_detection" to JsonPrimitive(true),
+            "detection_confirm_frames" to JsonPrimitive(1),
+        ))
+        assertEquals("Not used while Always Run Object Detection is enabled.", inactiveReason(scan, none, defaults))
+        assertEquals("Only used when Required Detections is above 1.", inactiveReason(window, none, defaults))
+        // The profile's own values win over the server's.
+        val own = JsonObject(mapOf(
+            "always_run_object_detection" to JsonPrimitive(false),
+            "detection_confirm_frames" to JsonPrimitive(2),
+        ))
+        assertNull(inactiveReason(scan, own, defaults))
+        assertNull(inactiveReason(window, own, defaults))
+        assertNull(inactiveReason(window, none, none))
+    }
+}

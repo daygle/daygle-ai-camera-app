@@ -6,6 +6,9 @@ import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthMe
 import com.daygle.aicamera.data.model.CameraHealthResponse
+import com.daygle.aicamera.data.model.CameraProfile
+import com.daygle.aicamera.data.model.CameraProfileRequest
+import com.daygle.aicamera.data.model.CameraProfilesResponse
 import com.daygle.aicamera.data.model.CamerasResponse
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
@@ -312,6 +315,26 @@ interface DaygleApi {
         @Header("Origin") origin: String,
         @Body body: JsonObject,
     ): JsonObject
+
+    /** Admin only. Built-in and custom Day/Night camera profiles (404 on older servers). */
+    @GET("api/camera-profile-presets")
+    suspend fun cameraProfiles(): CameraProfilesResponse
+
+    @POST("api/camera-profile-presets")
+    suspend fun createCameraProfile(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: CameraProfileRequest,
+    ): CameraProfile
+
+    /** Also applies the change to every camera that uses the profile. Built-in ones are refused. */
+    @PUT("api/camera-profile-presets/{id}")
+    suspend fun updateCameraProfile(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") profileId: String,
+        @Body body: CameraProfileRequest,
+    ): CameraProfile
 
     /** Admin only. Host CPU, load, RAM, GPU and video-decode snapshot (the web System page). */
     @GET("api/system/resources")
