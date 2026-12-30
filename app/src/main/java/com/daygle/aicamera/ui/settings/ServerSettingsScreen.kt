@@ -110,6 +110,8 @@ fun ServerSettingsScreen(
                 onBack = back,
                 onChange = { field, value -> viewModel.setDraft(selected, field.key, value) },
                 onChooseModel = { field, model -> viewModel.chooseModel(field.key, model) },
+                onRunBackup = viewModel::runBackup,
+                onPollBackup = viewModel::refreshBackupStatus,
                 onSave = { if (selected.warning != null) confirmation = "save" else viewModel.save(selected) },
                 onDiscard = { viewModel.discard(selected) },
                 modifier = modifier,
@@ -193,7 +195,7 @@ internal fun ServerSettingsList(
                     SettingsCategoryRow(
                         icon = Icons.Filled.OpenInBrowser,
                         title = "Web Dashboard",
-                        subtitle = if (browserError) "Could not open the browser." else "Cameras, zones, users, models, backups and updates",
+                        subtitle = if (browserError) "Could not open the browser." else "Cameras, zones, users, models, restoring backups and updates",
                         onClick = { browserError = runCatching { uriHandler.openUri(url) }.isFailure },
                     )
                 }
@@ -210,6 +212,8 @@ internal fun ServerSettingsGroupPage(
     onBack: () -> Unit,
     onChange: (SettingField, JsonPrimitive) -> Unit,
     onChooseModel: (SettingField, AiModel) -> Unit,
+    onRunBackup: () -> Unit,
+    onPollBackup: suspend () -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
@@ -242,6 +246,7 @@ internal fun ServerSettingsGroupPage(
                 Rows(status) { (title, value) -> SettingsRow(title = title, value = value) }
             }
         }
+        if (group == ServerSettingsGroup.BACKUP) BackupStatusSection(state, onRunBackup, onPollBackup)
         for (section in group.sections) {
             val fields = section.fields.filter { shown(group, it, data) }
             if (fields.isEmpty()) continue
@@ -251,6 +256,9 @@ internal fun ServerSettingsGroupPage(
                     val models = modelFamily(group, field)?.let { family -> state.installedModels.filter { it.family == family } }
                     if (!models.isNullOrEmpty()) {
                         ModelRow(field, data[field.key], models, !saving, { onChooseModel(field, it) }) { onChange(field, it) }
+                    } else if (group == ServerSettingsGroup.BACKUP && field.key == BACKUP_DRIVE) {
+                        val contents = (data["contents"] as? JsonPrimitive)?.content.orEmpty()
+                        BackupDriveRow(field, data[field.key], contents, state) { onChange(field, it) }
                     } else if (fixedSize != null) {
                         SettingsRow(title = field.label, subtitle = "Set by the model.", value = "$fixedSize ${field.unit}")
                     } else {
@@ -310,13 +318,17 @@ internal fun SaveBar(
 }
 
 /**
- * Whether the page lists [field]: settings the server did not send are not
- * invented, except credentials (never sent back) and the AI tuning ones the
+ * Whether the page lists [field]: the day only matters for a weekly backup, and
+ * settings the server did not send are not invented, except credentials (never sent back) and the AI tuning ones the
  * server leaves out until they are set.
  */
 private fun shown(group: ServerSettingsGroup, field: SettingField, data: JsonObject): Boolean =
-    field.key in data || field.kind == FieldKind.SECRET ||
-        (group == ServerSettingsGroup.AI && field.key in OPTIONAL_AI_KEYS)
+    if (group == ServerSettingsGroup.BACKUP && field.key == BACKUP_WEEKDAY) {
+        field.key in data && (data["frequency"] as? JsonPrimitive)?.content == "weekly"
+    } else {
+        field.key in data || field.kind == FieldKind.SECRET ||
+            (group == ServerSettingsGroup.AI && field.key in OPTIONAL_AI_KEYS)
+    }
 
 private val OPTIONAL_AI_KEYS =
     setOf("gpu_mem_limit", "inference_threads", "max_concurrent_inferences", "use_io_binding")
@@ -421,11 +433,12 @@ private fun SettingFieldRow(
         when (field.kind) {
             FieldKind.CHOICE -> SelectionDialog(
                 title = field.label,
-                options = field.choices.map { it to choiceLabel(it) },
+                options = field.choices.map { it to field.labelOf(it) },
                 selectedKey = raw,
                 onSelect = { onChange(JsonPrimitive(it)) },
                 onDismiss = { editing = false },
             )
+            FieldKind.TIME -> TimeDialog(field.label, raw, { onChange(JsonPrimitive(it)) }) { editing = false }
             FieldKind.SECRET -> SecretDialog(field, raw, { onChange(JsonPrimitive(it)) }) { editing = false }
             else -> ValueDialog(field, raw, { onChange(JsonPrimitive(it)) }, { editing = false })
         }
@@ -433,8 +446,16 @@ private fun SettingFieldRow(
     val secret = field.kind == FieldKind.SECRET
     SettingsRow(
         title = field.label,
-        subtitle = if (secret && raw.isEmpty()) "Hidden. Tap to replace it." else null,
-        value = if (secret) "New value entered".takeIf { raw.isNotEmpty() } else field.summary(value),
+        subtitle = when {
+            secret && raw.isEmpty() -> "Hidden. Tap to replace it."
+            field.kind == FieldKind.TIME -> field.help
+            else -> null
+        },
+        value = when {
+            secret -> "New value entered".takeIf { raw.isNotEmpty() }
+            field.kind == FieldKind.TIME && raw.isNotEmpty() -> clock(raw)
+            else -> field.summary(value)
+        },
         enabled = enabled,
         onClick = { editing = true },
     )

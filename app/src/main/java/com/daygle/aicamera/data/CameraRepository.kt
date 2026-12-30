@@ -6,6 +6,7 @@ import com.daygle.aicamera.data.model.AiInsightsResponse
 import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthUser
+import com.daygle.aicamera.data.model.BackupDrive
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.CameraHealthResponse
 import com.daygle.aicamera.data.model.CameraProfile
@@ -427,8 +428,18 @@ class CameraRepository(
     /** Optional sections may not exist on older servers. */
     suspend fun extendedServerSettings(group: ServerSettingsGroup): Result<JsonObject> = suspendRunCatching {
         require(group.separateRead)
-        session.api.extendedServerSettings(group.route)
+        if (group == ServerSettingsGroup.BACKUP) {
+            session.api.backupSchedule(drives = 0).let { JsonObject(it.settings + ("status" to it.status)) }
+        } else {
+            session.api.extendedServerSettings(group.route)
+        }
     }
+
+    /** Admin only: the drives connected to the server that backups could go to. */
+    suspend fun backupDrives(): Result<List<BackupDrive>> = suspendRunCatching { session.api.backupSchedule(drives = 1).drives }
+
+    /** Admin only: make a backup now. Returns how the backups are going. */
+    suspend fun runBackup(): Result<JsonObject> = withCsrf { csrf, origin -> session.api.runBackup(csrf, origin).status }
 
     /** Admin only: the AI models installed on the server. */
     suspend fun installedAiModels(): Result<List<AiModel>> =
@@ -440,6 +451,11 @@ class CameraRepository(
             ServerSettingsGroup.RECORDING -> session.api.saveRecordingSettings(csrf, origin, values)
             ServerSettingsGroup.LIVE -> session.api.saveLiveSettings(csrf, origin, values)
             ServerSettingsGroup.GPU -> session.api.saveGpuSettings(csrf, origin, values)
+            // The server replaces these as a whole: the recipients, set on the
+            // Alerts screen, must go back with them.
+            ServerSettingsGroup.CAMERA_OFFLINE -> session.api.saveExtendedServerSettings(
+                group.route, csrf, origin, JsonObject(session.api.cameraOfflineSettings() + values),
+            )
             else -> session.api.saveExtendedServerSettings(group.route, csrf, origin, values)
         }
     }
@@ -531,5 +547,7 @@ enum class ServerSettingsGroup(val section: String, val route: String, val separ
     FACE_RECOGNITION("face_recognition", "face-recognition", true),
     PUSH("alert_push", "alert-push", true),
     EMAIL("alert_email", "alert-email", true),
+    CAMERA_OFFLINE("camera_offline", "camera-offline", true),
+    BACKUP("backup_schedule", "system/backup-schedule", true),
 }
 

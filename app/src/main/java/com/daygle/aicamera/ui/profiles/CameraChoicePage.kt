@@ -8,28 +8,22 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
@@ -37,7 +31,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import com.daygle.aicamera.ui.LocalUse24Hour
 import com.daygle.aicamera.ui.components.SettingsDivider
 import com.daygle.aicamera.ui.components.SettingsRow
 import com.daygle.aicamera.ui.components.SettingsSection
@@ -45,11 +38,10 @@ import com.daygle.aicamera.ui.settings.EditDialog
 import com.daygle.aicamera.ui.settings.SaveBar
 import com.daygle.aicamera.ui.settings.SelectionDialog
 import com.daygle.aicamera.ui.settings.SettingsSubScaffold
+import com.daygle.aicamera.ui.settings.TimeDialog
 import com.daygle.aicamera.ui.settings.choiceLabel
-import com.daygle.aicamera.ui.timeFormatter
-import java.time.LocalTime
+import com.daygle.aicamera.ui.settings.clock
 import java.time.ZoneId
-import java.time.format.DateTimeParseException
 
 /** The row whose dialog is open. */
 private enum class Editing { DAY_PROFILE, NIGHT_PROFILE, SOURCE, LOCATION, DAY_START, NIGHT_START, TIMEZONE, ACTIVE }
@@ -98,8 +90,8 @@ internal fun CameraChoicePage(
         )
         Editing.SOURCE -> SelectionDialog("Switch Between Day and Night", sources, editor.source, onSource, dismiss)
         Editing.LOCATION -> LocationDialog(editor.location, onLocation, dismiss)
-        Editing.DAY_START -> StartDialog("Day Starts", editor.dayStart, { onStart("day", it) }, dismiss)
-        Editing.NIGHT_START -> StartDialog("Night Starts", editor.nightStart, { onStart("night", it) }, dismiss)
+        Editing.DAY_START -> TimeDialog("Day Starts", editor.dayStart, { onStart("day", it) }, dismiss)
+        Editing.NIGHT_START -> TimeDialog("Night Starts", editor.nightStart, { onStart("night", it) }, dismiss)
         Editing.TIMEZONE -> TimezoneDialog(editor.timezone, onTimezone, dismiss)
         Editing.ACTIVE -> SelectionDialog(
             title = "In Use Now",
@@ -194,41 +186,6 @@ internal fun switchingNote(source: String): String = when (source) {
     "schedule" -> "Switches at set times."
     "onvif" -> "Follows the camera's night mode."
     else -> "Switched by hand."
-}
-
-/** The server's `HH:mm` as this app shows times. */
-@Composable
-private fun clock(time: String): String =
-    parseTime(time)?.format(timeFormatter(LocalUse24Hour.current)) ?: time
-
-private fun parseTime(time: String): LocalTime? = try {
-    LocalTime.parse(time)
-} catch (_: DateTimeParseException) {
-    null
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun StartDialog(title: String, current: String, onSet: (String) -> Unit, onDismiss: () -> Unit) {
-    val start = parseTime(current) ?: LocalTime.MIDNIGHT
-    val picker = rememberTimePickerState(start.hour, start.minute, LocalUse24Hour.current)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) { TimePicker(state = picker) }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onSet(LocalTime.of(picker.hour, picker.minute).toString())
-                onDismiss()
-            }) { Text("OK") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 @Composable

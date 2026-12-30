@@ -133,11 +133,11 @@ private fun AlertCard(
     users: List<AppUser>,
     onRecipient: (RecipientChannel, String, Boolean) -> Unit,
 ) {
-    // Camera offline is switched on in the server's Settings, not per alert,
+    // Camera offline is switched on in Server Settings, not per alert,
     // and with nobody ticked its emails go to the From address.
     val offline = target.source == AlertSource.CAMERA_OFFLINE
     val offNote = if (offline) {
-        "Camera offline alerts are off. Turn them on in the server's Settings."
+        "Camera offline alerts are off. Turn them on in Settings > Server Settings > Camera Offline Alerts."
     } else {
         null
     }

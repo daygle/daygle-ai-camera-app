@@ -3,6 +3,7 @@ package com.daygle.aicamera.ui.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.AutoDelete
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DoneAll
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Thermostat
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.data.ServerSettingsGroup.*
@@ -32,7 +35,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import java.util.Locale
 
-internal enum class FieldKind { INTEGER, DECIMAL, BOOLEAN, CHOICE, TEXT, LIST, SECRET }
+internal enum class FieldKind { INTEGER, DECIMAL, BOOLEAN, CHOICE, TEXT, LIST, SECRET, TIME }
 
 internal data class SettingField(
     val key: String,
@@ -41,6 +44,10 @@ internal data class SettingField(
     val min: Double = 0.0,
     val max: Double = 0.0,
     val choices: List<String> = emptyList(),
+    /** How choices read on screen, where [choiceLabel] doesn't know them. */
+    val choiceLabels: Map<String, String> = emptyMap(),
+    /** Whether the server stores the choice as a number. */
+    val numeric: Boolean = false,
     val allowBlank: Boolean = false,
     val help: String? = null,
     val unit: String? = null,
@@ -53,13 +60,15 @@ internal data class SettingField(
         else -> ""
     }
 
+    fun labelOf(choice: String): String = choiceLabels[choice] ?: choiceLabel(choice)
+
     /** The value as its row shows it: "10 seconds", "Off", "Automatic". */
     fun summary(value: JsonElement?): String {
         val raw = display(value)
         if (value == null) return "Server Default"
         if (raw.isBlank()) return "Not Set"
         return when (kind) {
-            FieldKind.CHOICE -> choiceLabel(raw)
+            FieldKind.CHOICE -> labelOf(raw)
             FieldKind.INTEGER, FieldKind.DECIMAL -> {
                 val number = raw.toDoubleOrNull() ?: return raw
                 if (number == 0.0 && zero != null) return zero
@@ -82,11 +91,12 @@ internal data class SettingField(
             FieldKind.INTEGER -> raw.toLongOrNull()?.takeIf { it.toDouble() in min..max }?.let { JsonPrimitive(it) }
             FieldKind.DECIMAL -> raw.toDoubleOrNull()?.takeIf { it.isFinite() && it in min..max }?.let { JsonPrimitive(it) }
             FieldKind.BOOLEAN -> (value as? JsonPrimitive)?.booleanOrNull?.let { JsonPrimitive(it) }
-            FieldKind.CHOICE -> raw.takeIf { it in choices }?.let { JsonPrimitive(it) }
+            FieldKind.CHOICE -> raw.takeIf { it in choices }?.let { if (numeric) JsonPrimitive(it.toLong()) else JsonPrimitive(it) }
             FieldKind.TEXT -> raw.takeIf { allowBlank || it.isNotBlank() }?.let { JsonPrimitive(it) }
             // Credentials are opaque: do not trim significant surrounding whitespace.
             // A blank input still means keep the existing credential.
             FieldKind.SECRET -> display(value).takeIf { it.isNotBlank() }?.let { JsonPrimitive(it) }
+            FieldKind.TIME -> parseClock(raw)?.let { JsonPrimitive(it.toString()) }
             FieldKind.LIST -> JsonArray(raw.split(',').map(String::trim).filter(String::isNotEmpty).map { JsonPrimitive(it) })
         }
     }
@@ -132,6 +142,8 @@ private fun bool(key: String, label: String, help: String? = null) =
     SettingField(key, label, FieldKind.BOOLEAN, help = help)
 private fun choice(key: String, label: String, vararg choices: String) =
     SettingField(key, label, FieldKind.CHOICE, choices = choices.toList())
+private fun choice(key: String, label: String, choices: Map<String, String>, numeric: Boolean = false) =
+    SettingField(key, label, FieldKind.CHOICE, choices = choices.keys.toList(), choiceLabels = choices, numeric = numeric)
 private fun text(key: String, label: String, blank: Boolean = false) =
     SettingField(key, label, FieldKind.TEXT, allowBlank = blank)
 private fun secret(key: String, label: String) = SettingField(key, label, FieldKind.SECRET)
@@ -173,6 +185,14 @@ internal fun modelFamily(group: ServerSettingsGroup, field: SettingField): Strin
     else -> null
 }
 
+internal const val BACKUP_DRIVE = "drive"
+internal const val BACKUP_WEEKDAY = "weekday"
+
+/** As the server counts them. */
+private val WEEKDAYS =
+    listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        .withIndex().associate { (index, day) -> index.toString() to day }
+
 internal data class FieldSection(val title: String, val icon: ImageVector, val fields: List<SettingField>)
 
 internal val ServerSettingsGroup.label: String get() = when (this) {
@@ -186,6 +206,8 @@ internal val ServerSettingsGroup.label: String get() = when (this) {
     FACE_RECOGNITION -> "Face Recognition"
     PUSH -> "Push Delivery"
     EMAIL -> "Email Delivery"
+    CAMERA_OFFLINE -> "Camera Offline Alerts"
+    BACKUP -> "Automatic Backups"
 }
 
 internal val ServerSettingsGroup.subtitle: String get() = when (this) {
@@ -199,6 +221,8 @@ internal val ServerSettingsGroup.subtitle: String get() = when (this) {
     FACE_RECOGNITION -> "Matching and how long faces are kept"
     PUSH -> "ntfy server and topic"
     EMAIL -> "SMTP server and sender"
+    CAMERA_OFFLINE -> "When to tell you a camera stopped responding"
+    BACKUP -> "Save a copy to another drive on a schedule"
 }
 
 internal val ServerSettingsGroup.icon: ImageVector get() = when (this) {
@@ -212,6 +236,8 @@ internal val ServerSettingsGroup.icon: ImageVector get() = when (this) {
     FACE_RECOGNITION -> Icons.Filled.Face
     PUSH -> Icons.Filled.NotificationsActive
     EMAIL -> Icons.Filled.Email
+    CAMERA_OFFLINE -> Icons.Filled.VideocamOff
+    BACKUP -> Icons.Filled.Backup
 }
 
 internal val ServerSettingsGroup.warning: String? get() = when (this) {
@@ -366,6 +392,19 @@ internal val ServerSettingsGroup.sections: List<FieldSection> get() = when (this
         bool("use_tls", "STARTTLS"),
         bool("use_ssl", "Implicit TLS"),
         bool("verify_tls", "Verify TLS Certificates"),
+    )))
+    CAMERA_OFFLINE -> listOf(FieldSection("Offline Alerts", Icons.Filled.VideocamOff, listOf(
+        bool("enabled", "Camera Offline Alerts", help = "Choose who gets them in Settings > Alerts."),
+        integer("offline_delay_minutes", "Offline Delay", 1, 60, unit = "minutes"),
+    )))
+    BACKUP -> listOf(FieldSection("Schedule", Icons.Filled.Schedule, listOf(
+        bool("enabled", "Automatic Backups", help = "If one fails, the people who get camera offline alerts are told."),
+        text(BACKUP_DRIVE, "Backup Drive", true),
+        choice("contents", "What to Back Up", mapOf("database" to "Settings and History", "full" to "Everything, Including Recordings")),
+        choice("frequency", "How Often", mapOf("daily" to "Every Day", "weekly" to "Every Week")),
+        choice(BACKUP_WEEKDAY, "Day", WEEKDAYS, numeric = true),
+        SettingField("time", "Time", FieldKind.TIME, help = "In the time zone of the administrator's web profile."),
+        integer("keep", "Backups to Keep", 1, 365, help = "From 1 to 365. Older automatic backups are deleted."),
     )))
 }
 internal val ServerSettingsGroup.fields: List<SettingField> get() = sections.flatMap { it.fields }

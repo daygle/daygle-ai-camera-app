@@ -241,7 +241,10 @@ fun AboutScreen(
     }
 }
 
-/** A single-choice dialog with radio options, shared by the settings sub-screens. */
+/**
+ * A single-choice dialog with radio options, shared by the settings sub-screens.
+ * [unavailable] options can't be picked, and say why.
+ */
 @Composable
 internal fun <T> SelectionDialog(
     title: String,
@@ -249,6 +252,7 @@ internal fun <T> SelectionDialog(
     selectedKey: T,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
+    unavailable: Map<T, String> = emptyMap(),
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -259,16 +263,20 @@ internal fun <T> SelectionDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 options.forEach { (key, label) ->
+                    val reason = unavailable[key]
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(key); onDismiss() }
+                            .clickable(enabled = reason == null) { onSelect(key); onDismiss() }
                             .padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = (key == selectedKey), onClick = null)
+                        RadioButton(selected = (key == selectedKey), onClick = null, enabled = reason == null)
                         Spacer(Modifier.width(12.dp))
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                        Column {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        }
                     }
                 }
             }
