@@ -47,6 +47,8 @@ import com.daygle.aicamera.data.model.RecordingSavedRequest
 import com.daygle.aicamera.data.model.RecordingSavedResponse
 import com.daygle.aicamera.data.model.RemoveIgnoreAreaRequest
 import com.daygle.aicamera.data.model.ServerResources
+import com.daygle.aicamera.data.model.SoundClasses
+import com.daygle.aicamera.data.model.SoundStatus
 import com.daygle.aicamera.data.model.StorageStatus
 import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.SystemSettings
@@ -305,6 +307,14 @@ interface DaygleApi {
     /** Admin only. Label groups (`animal`) that a rule can name instead of one object. */
     @GET("api/settings/label_groups")
     suspend fun labelGroups(): LabelGroups
+
+    /** The sounds the server can listen for. */
+    @GET("api/sound/classes")
+    suspend fun soundClasses(): SoundClasses
+
+    /** Whether one camera is being listened to, and if not why. */
+    @GET("api/sound/status")
+    suspend fun soundStatus(@Query("camera_id") cameraId: String): SoundStatus
 
     /** Current server configuration, including the recording/live/system groups. */
     @GET("api/settings/system")

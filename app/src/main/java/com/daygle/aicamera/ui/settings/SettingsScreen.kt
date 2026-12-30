@@ -43,6 +43,7 @@ fun SettingsScreen(
     onOpenServerSettings: () -> Unit,
     onOpenCameraProfiles: () -> Unit,
     onOpenCameraZones: () -> Unit,
+    onOpenCameraSounds: () -> Unit,
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -150,6 +151,13 @@ fun SettingsScreen(
                     title = "Camera Zones",
                     subtitle = "Where each camera looks, and for what",
                     onClick = onOpenCameraZones
+                )
+                SettingsDivider()
+                SettingsCategoryRow(
+                    icon = Icons.Filled.Hearing,
+                    title = "Camera Sounds",
+                    subtitle = "Which sounds each camera listens for",
+                    onClick = onOpenCameraSounds
                 )
                 SettingsDivider()
                 SettingsCategoryRow(

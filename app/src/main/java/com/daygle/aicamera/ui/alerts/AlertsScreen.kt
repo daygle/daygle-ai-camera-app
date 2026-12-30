@@ -117,7 +117,7 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
             state.loading -> Centered(padding) { CircularProgressIndicator() }
             state.notAdmin -> Notice(padding, "Only administrators can change alerts.")
             state.error != null -> Notice(padding, state.error.orEmpty(), retry = viewModel::load)
-            state.targets.isEmpty() && state.places.isEmpty() -> Notice(padding, "No alerts are set up yet. Choose what to detect in Settings > Camera Zones, or on the server's Sounds and Alerts pages.")
+            state.targets.isEmpty() && state.places.isEmpty() -> Notice(padding, "No alerts are set up yet. Choose what to detect in Settings > Camera Zones and Camera Sounds.")
             else -> LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxSize(),

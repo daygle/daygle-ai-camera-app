@@ -43,6 +43,8 @@ import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.RecordingSavedRequest
 import com.daygle.aicamera.data.model.RemoveIgnoreAreaRequest
 import com.daygle.aicamera.data.model.ServerResources
+import com.daygle.aicamera.data.model.SoundClass
+import com.daygle.aicamera.data.model.SoundStatus
 import com.daygle.aicamera.data.model.StorageStatus
 import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.SystemSettings
@@ -605,6 +607,36 @@ class CameraRepository(
 
     /** Admin only: the objects and groups a zone can detect. */
     suspend fun detectableLabels(): Result<List<String>> = suspendRunCatching { session.api.labelGroups().choices }
+
+    /** Every sound the server can listen for. */
+    suspend fun soundClasses(): Result<List<SoundClass>> = suspendRunCatching { session.api.soundClasses().classes }
+
+    /** Whether a camera is being listened to, and if not why. */
+    suspend fun soundStatus(cameraId: String): Result<SoundStatus> = suspendRunCatching { session.api.soundStatus(cameraId) }
+
+    /** Admin only: every camera with the sounds it listens for. */
+    suspend fun listeningCameras(): Result<List<ListeningCamera>> = suspendRunCatching { readListeningCameras() }
+
+    private suspend fun readListeningCameras(): List<ListeningCamera> =
+        session.api.camerasConfig().arrayAt("cameras").mapNotNull { (it as? JsonObject)?.let(::listeningCamera) }
+
+    /**
+     * Admin only: save [camera]'s sounds as [edited]. A save replaces all of
+     * them, so they are read again first to keep what was changed elsewhere.
+     */
+    suspend fun saveSounds(camera: ListeningCamera, edited: CameraSounds): Result<SoundsSave> = withCsrf { csrf, origin ->
+        val current = readListeningCameras().firstOrNull { it.id == camera.id } ?: return@withCsrf SoundsSave.CameraGone
+        val sounds = mergeSounds(camera.sounds, edited, current.sounds) ?: return@withCsrf SoundsSave.ChangedElsewhere
+        val saved = try {
+            listeningCamera(session.api.saveCameraConfig(csrf, origin, camera.id, soundsBody(sounds)))
+        } catch (lost: IOException) {
+            // The answer got lost, which says nothing about the save: see whether it went through.
+            val after = suspendRunCatching { readListeningCameras() }.getOrNull()?.firstOrNull { it.id == camera.id }
+            if (after == null || !soundsSaved(sounds, after.sounds)) throw lost
+            after
+        }
+        SoundsSave.Saved(saved ?: current.copy(sounds = sounds))
+    }
 
     /** Admin only: today's sunrise and sunset at a place, as the server works them out. */
     suspend fun sunTimes(cameraId: String, latitude: Double, longitude: Double, timezone: String): Result<SunTimes> =
