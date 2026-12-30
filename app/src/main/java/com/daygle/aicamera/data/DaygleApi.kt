@@ -6,6 +6,9 @@ import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthMe
 import com.daygle.aicamera.data.model.CameraHealthResponse
+import com.daygle.aicamera.data.model.CameraProfile
+import com.daygle.aicamera.data.model.CameraProfileRequest
+import com.daygle.aicamera.data.model.CameraProfilesResponse
 import com.daygle.aicamera.data.model.CamerasResponse
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
@@ -14,7 +17,10 @@ import com.daygle.aicamera.data.model.LabelGroups
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.OverlayBoxColors
 import com.daygle.aicamera.data.model.Page
+import com.daygle.aicamera.data.model.ProfiledCamera
+import com.daygle.aicamera.data.model.ProfiledCamerasResponse
 import com.daygle.aicamera.data.model.PushSettings
+import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.PushTestResponse
 import com.daygle.aicamera.data.model.Recording
@@ -27,6 +33,7 @@ import com.daygle.aicamera.data.model.SystemSettings
 import com.daygle.aicamera.data.model.TimelineResponse
 import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -312,6 +319,59 @@ interface DaygleApi {
         @Header("Origin") origin: String,
         @Body body: JsonObject,
     ): JsonObject
+
+    /** Admin only. Built-in and custom Day/Night camera profiles (404 on older servers). */
+    @GET("api/camera-profile-presets")
+    suspend fun cameraProfiles(): CameraProfilesResponse
+
+    @POST("api/camera-profile-presets")
+    suspend fun createCameraProfile(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: CameraProfileRequest,
+    ): CameraProfile
+
+    /** Also applies the change to every camera that uses the profile. Built-in ones are refused. */
+    @PUT("api/camera-profile-presets/{id}")
+    suspend fun updateCameraProfile(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") profileId: String,
+        @Body body: CameraProfileRequest,
+    ): CameraProfile
+
+    /** Refused (409) while a camera uses the profile, and for built-in ones. */
+    @DELETE("api/camera-profile-presets/{id}")
+    suspend fun deleteCameraProfile(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") profileId: String,
+    ): JsonObject
+
+    /** Admin only. The profiles each camera uses. */
+    @GET("api/cameras")
+    suspend fun profiledCameras(): ProfiledCamerasResponse
+
+    /**
+     * Admin only. The body holds just what to change; the server keeps
+     * everything else about the camera.
+     */
+    @PUT("api/cameras/{id}")
+    suspend fun saveProfiledCamera(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") cameraId: String,
+        @Body body: JsonObject,
+    ): ProfiledCamera
+
+    /** Admin only. Refused (400) where the sun does not rise or set today. */
+    @GET("api/cameras/{id}/profile-schedule-suggestion")
+    suspend fun sunTimes(
+        @Path("id") cameraId: String,
+        @Query("latitude") latitude: Double,
+        @Query("longitude") longitude: Double,
+        @Query("timezone") timezone: String,
+    ): SunTimes
 
     /** Admin only. Host CPU, load, RAM, GPU and video-decode snapshot (the web System page). */
     @GET("api/system/resources")

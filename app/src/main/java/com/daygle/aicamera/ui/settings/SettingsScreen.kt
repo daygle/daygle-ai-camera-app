@@ -41,6 +41,7 @@ fun SettingsScreen(
     onOpenServerDetails: () -> Unit,
     onOpenServerStats: () -> Unit,
     onOpenServerSettings: () -> Unit,
+    onOpenCameraProfiles: () -> Unit,
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -134,6 +135,13 @@ fun SettingsScreen(
                     title = "Server Settings",
                     subtitle = "Recording, detection and GPU options",
                     onClick = onOpenServerSettings
+                )
+                SettingsDivider()
+                SettingsCategoryRow(
+                    icon = Icons.Filled.Brightness4,
+                    title = "Camera Profiles",
+                    subtitle = "Day and night detection settings",
+                    onClick = onOpenCameraProfiles
                 )
                 SettingsDivider()
                 SettingsCategoryRow(

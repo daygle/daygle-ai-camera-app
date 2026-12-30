@@ -7,6 +7,8 @@ import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthUser
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.CameraHealthResponse
+import com.daygle.aicamera.data.model.CameraProfile
+import com.daygle.aicamera.data.model.CameraProfileRequest
 import com.daygle.aicamera.data.model.ConfidenceSuggestion
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
@@ -16,7 +18,9 @@ import com.daygle.aicamera.data.model.IgnoredArea
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.Page
+import com.daygle.aicamera.data.model.ProfiledCamera
 import com.daygle.aicamera.data.model.PushSettings
+import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.RecordingSavedRequest
@@ -434,6 +438,33 @@ class CameraRepository(
             else -> session.api.saveExtendedServerSettings(group.route, csrf, origin, values)
         }
     }
+
+    /** Admin only: the Day and Night profiles cameras choose from. */
+    suspend fun cameraProfiles(): Result<List<CameraProfile>> = suspendRunCatching { session.api.cameraProfiles().presets }
+
+    suspend fun createCameraProfile(profile: CameraProfileRequest): Result<CameraProfile> = withCsrf { csrf, origin ->
+        session.api.createCameraProfile(csrf, origin, profile)
+    }
+
+    suspend fun updateCameraProfile(id: String, profile: CameraProfileRequest): Result<CameraProfile> = withCsrf { csrf, origin ->
+        session.api.updateCameraProfile(csrf, origin, id, profile)
+    }
+
+    suspend fun deleteCameraProfile(id: String): Result<Unit> = withCsrf { csrf, origin ->
+        session.api.deleteCameraProfile(csrf, origin, id)
+    }.map { }
+
+    /** Admin only: which profiles each camera uses. */
+    suspend fun profiledCameras(): Result<List<ProfiledCamera>> = suspendRunCatching { session.api.profiledCameras().cameras }
+
+    /** Admin only: which profiles each camera uses, and how it switches. Change just the [changes] given. */
+    suspend fun saveProfiledCamera(cameraId: String, changes: JsonObject): Result<ProfiledCamera> = withCsrf { csrf, origin ->
+        session.api.saveProfiledCamera(csrf, origin, cameraId, changes)
+    }
+
+    /** Admin only: today's sunrise and sunset at a place, as the server works them out. */
+    suspend fun sunTimes(cameraId: String, latitude: Double, longitude: Double, timezone: String): Result<SunTimes> =
+        suspendRunCatching { session.api.sunTimes(cameraId, latitude, longitude, timezone) }
 
     fun serverDashboardUrl(): String? = session.currentBaseUrl
 
