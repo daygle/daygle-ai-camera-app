@@ -52,6 +52,7 @@ fun HomeScreen(
     onOpenServerSettings: () -> Unit,
     onOpenCameraProfiles: () -> Unit,
     onOpenCameraZones: () -> Unit,
+    onOpenCameraSounds: () -> Unit,
     onOpenAbout: () -> Unit,
     onSignOut: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -130,6 +131,7 @@ fun HomeScreen(
                 onOpenServerSettings = onOpenServerSettings,
                 onOpenCameraProfiles = onOpenCameraProfiles,
                 onOpenCameraZones = onOpenCameraZones,
+                onOpenCameraSounds = onOpenCameraSounds,
                 onOpenAbout = onOpenAbout,
                 modifier = contentModifier,
             )
