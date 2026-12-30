@@ -1,6 +1,8 @@
 package com.daygle.aicamera.data
 
 import com.daygle.aicamera.data.model.AppUser
+import com.daygle.aicamera.ui.alerts.AlertsUiState
+import com.daygle.aicamera.ui.alerts.verifyNote
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -8,6 +10,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -163,5 +167,55 @@ class AlertRecipientsTest {
         assertTrue(target.pushOn)
         val saved = withRecipients(config, target.path, target.source, listOf("user:2"), listOf("user:1"))
         assertEquals(listOf("user:2"), alertTargets(saved, JsonArray(emptyList())).single().email)
+    }
+
+    private val verifiable = json.parseToJsonElement(
+        """[{"id": "front", "name": "Front", "password": "********", "detection": {"zones": [{"name": "Driveway", "object_rules": [
+            {"label": "person", "ai_verify": false, "ai_verify_skip_above": 0.8, "alert_schedules": [{"id": "day"}, {"id": "night"}]},
+            {"label": "car", "ai_verify": true, "ai_verify_skip_above": 1.0, "alert_schedules": [{"id": "all"}]},
+            {"label": "motion", "ai_verify": false, "alert_schedules": [{"id": "all"}]}
+        ]}]}}]""",
+    ).jsonArray
+
+    @Test
+    fun aiVerifyIsSharedByEverySchedule() {
+        val targets = alertTargets(verifiable, JsonArray(emptyList()))
+        assertEquals(listOf(false, false, true, null), targets.map { it.verify?.on })
+        assertEquals(targets[0].verify, targets[1].verify)
+        assertEquals(0.8, targets[0].verify!!.skipAbove, 0.0)
+        // Older servers don't have it.
+        assertTrue(alertTargets(cameras, faceRules).all { it.verify == null })
+    }
+
+    @Test
+    fun savingAiVerifyChangesNothingElse() {
+        val person = alertTargets(verifiable, JsonArray(emptyList()))[0].verify!!
+        val updated = withAiVerify(verifiable, person.copy(on = true))
+        assertEquals(listOf(true, true, true, null), alertTargets(updated, JsonArray(emptyList())).map { it.verify?.on })
+        assertEquals(verifiable, withAiVerify(updated, person))
+    }
+
+    @Test
+    fun switchingAiVerifyBackIsNoChange() {
+        val loaded = AlertsUiState(
+            config = AlertConfig(users, verifiable, JsonArray(emptyList())),
+            targets = alertTargets(verifiable, JsonArray(emptyList())),
+        )
+        val path = loaded.targets[0].verify!!.path
+        val on = loaded.withVerify(path, true)
+        assertEquals(listOf(true, true, true, null), on.targets.map { it.verify?.on })
+        assertTrue(on.dirty)
+        assertFalse(on.withVerify(path, false).dirty)
+        val car = loaded.targets[2].verify!!.path
+        assertNull(loaded.verifyWarning)
+        assertTrue(loaded.copy(modelError = "timed out").verifyWarning!!.contains("timed out"))
+        assertNull(loaded.copy(modelError = "timed out").withVerify(car, false).verifyWarning)
+    }
+
+    @Test
+    fun saysWhenAiVerifyDoesNotCheckEveryAlert() {
+        val verify = AiVerify(emptyList(), on = true, skipAbove = 0.8, schedules = 2)
+        assertTrue(verifyNote(verify).endsWith("Not asked at 80% confidence or above. Applies to every schedule of this alert."))
+        assertFalse(verifyNote(verify.copy(on = false, schedules = 1)).contains("80%"))
     }
 }

@@ -10,6 +10,7 @@ import com.daygle.aicamera.data.RecipientChannel
 import com.daygle.aicamera.data.alertTargets
 import com.daygle.aicamera.data.serverErrorDetail
 import com.daygle.aicamera.data.toRecipientRefs
+import com.daygle.aicamera.data.withAiVerify
 import com.daygle.aicamera.data.withOfflineRecipients
 import com.daygle.aicamera.data.withRecipients
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,9 +30,29 @@ data class AlertsUiState(
     val targets: List<AlertTarget> = emptyList(),
     /** Keys of alerts whose recipients changed since the last load or save. */
     val edited: Set<String> = emptySet(),
+    /** Paths of object rules whose AI Verify changed since the last load or save. */
+    val verifyEdited: Set<List<Any>> = emptySet(),
+    /** Why the vision model's last request failed, when it did. */
+    val modelError: String? = null,
     val saving: Boolean = false,
     val message: String? = null,
-)
+) {
+    val dirty: Boolean get() = edited.isNotEmpty() || verifyEdited.isNotEmpty()
+
+    /** Shown while an alert relies on a model that isn't answering. */
+    val verifyWarning: String?
+        get() = modelError?.takeIf { targets.any { target -> target.verify?.on == true } }
+            ?.let { "The vision model is failing ($it), so alerts with AI Verify on are sent unchecked. See Settings > Server Settings > AI Checking & Descriptions." }
+
+    fun withVerify(path: List<Any>, on: Boolean): AlertsUiState {
+        val stored = config?.let { alertTargets(it.cameras, it.faceRules) }.orEmpty().firstOrNull { it.verify?.path == path }?.verify?.on
+        return copy(
+            targets = targets.map { if (it.verify?.path == path) it.copy(verify = it.verify.copy(on = on)) else it },
+            verifyEdited = if (on == stored) verifyEdited - setOf(path) else verifyEdited + setOf(path),
+            message = null,
+        )
+    }
+}
 
 @HiltViewModel
 class AlertsViewModel @Inject constructor(
@@ -57,10 +78,19 @@ class AlertsViewModel @Inject constructor(
                             AlertsUiState(loading = false, config = config, targets = displayTargets(config))
                         }
                     }
+                    if (config != null) loadModelHealth()
                 }
                 .onFailure { error ->
                     _state.update { it.copy(loading = false, error = serverErrorDetail(error) ?: "Couldn't load alerts from the server.") }
                 }
+        }
+    }
+
+    /** Only warns, so a server that can't say is left out. */
+    private suspend fun loadModelHealth() {
+        repository.aiCheckStats().onSuccess { stats ->
+            val failing = stats.health.takeIf { it.state == "error" }
+            _state.update { it.copy(modelError = failing?.let { health -> health.lastError ?: "no reason given" }) }
         }
     }
 
@@ -81,11 +111,14 @@ class AlertsViewModel @Inject constructor(
         )
     }
 
-    /** Write the edited alerts' recipients into the configs and send them to the server. */
+    /** Every schedule of the rule at [path] changes with it. */
+    fun onVerify(path: List<Any>, on: Boolean) = _state.update { it.withVerify(path, on) }
+
+    /** Write the edited alerts into the configs and send them to the server. */
     fun save() {
         val s = _state.value
         val config = s.config ?: return
-        if (s.saving || s.edited.isEmpty()) return
+        if (s.saving || !s.dirty) return
         var cameras = config.cameras
         var faceRules = config.faceRules
         var cameraOffline = config.cameraOffline
@@ -108,6 +141,10 @@ class AlertsViewModel @Inject constructor(
                 }
             }
         }
+        for (verify in s.targets.mapNotNull { it.verify }.distinct().filter { it.path in s.verifyEdited }) {
+            cameras = withAiVerify(cameras, verify)
+            camerasChanged = true
+        }
         _state.update { it.copy(saving = true, message = null) }
         viewModelScope.launch {
             repository.saveAlertConfig(
@@ -117,10 +154,10 @@ class AlertsViewModel @Inject constructor(
             )
                 .onSuccess {
                     val saved = config.copy(cameras = cameras, faceRules = faceRules, cameraOffline = cameraOffline)
-                    _state.update { it.copy(saving = false, config = saved, edited = emptySet(), message = "Alert recipients saved.") }
+                    _state.update { it.copy(saving = false, config = saved, edited = emptySet(), verifyEdited = emptySet(), message = "Alerts saved.") }
                 }
                 .onFailure { error ->
-                    _state.update { it.copy(saving = false, message = serverErrorDetail(error) ?: "Couldn't save the alert recipients.") }
+                    _state.update { it.copy(saving = false, message = serverErrorDetail(error) ?: "Couldn't save the alerts.") }
                 }
         }
     }

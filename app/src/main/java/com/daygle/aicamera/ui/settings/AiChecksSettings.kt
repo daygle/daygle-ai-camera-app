@@ -77,7 +77,7 @@ internal fun AiChecksStatusSection(state: ServerSettingsUiState, checks: AiCheck
         if (stats != null) {
             SettingsRow(
                 title = "Alerts, Last ${counted(stats.days, "Day")}",
-                subtitle = "AI Verify on the web Alerts page chooses which it checks.",
+                subtitle = "Choose which alerts it checks with AI Verify in Settings > Alerts.",
                 value = "${stats.confirmed} confirmed · ${stats.filtered} filtered out · ${stats.unverified} sent unchecked",
             )
             SettingsDivider()
