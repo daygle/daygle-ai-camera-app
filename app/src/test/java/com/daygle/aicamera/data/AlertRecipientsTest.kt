@@ -199,10 +199,7 @@ class AlertRecipientsTest {
 
     @Test
     fun switchingAiVerifyBackIsNoChange() {
-        val loaded = AlertsUiState(
-            config = AlertConfig(users, verifiable, JsonArray(emptyList())),
-            targets = alertTargets(verifiable, JsonArray(emptyList())),
-        )
+        val loaded = AlertsUiState(stored = AlertConfig(users, verifiable, JsonArray(emptyList())))
         val person = loaded.targets[0].verify!!
         val on = loaded.withVerify(person.copy(on = true))
         assertEquals(listOf(true, true, true, null), on.targets.map { it.verify?.on })
@@ -225,7 +222,7 @@ class AlertRecipientsTest {
     }
 
     private fun loaded(cameras: JsonArray = this.cameras) = AlertConfig(users, cameras, faceRules, cameraOffline)
-        .let { AlertsUiState(config = it, targets = displayTargets(it)) }
+        .let { AlertsUiState(stored = it) }
 
     @Test
     fun turningAChannelOnChangesOnlyThatSchedule() {
@@ -300,7 +297,9 @@ class AlertRecipientsTest {
         val state = loaded()
         assertTrue(state.deliveryWarnings.isEmpty())
         assertTrue(state.copy(undeliverable = setOf(RecipientChannel.PUSH)).deliveryWarnings.single().startsWith("Push delivery is off"))
-        val quiet = state.copy(undeliverable = RecipientChannel.entries.toSet(), targets = state.targets.map { it.copy(emailOn = false, pushOn = false) })
+        val quiet = state.targets.fold(state.copy(undeliverable = RecipientChannel.entries.toSet())) { s, target ->
+            s.withTarget(target.key) { it.copy(emailOn = false, pushOn = false) }
+        }
         assertTrue(quiet.deliveryWarnings.isEmpty())
     }
 
@@ -346,7 +345,7 @@ class AlertRecipientsTest {
     fun equalTimesMeanAnyTime() {
         val target = alertTargets(timed, faceRules)[0]
         assertNull(target.withWindow("08:00" to "08:00").window)
-        val state = AlertsUiState(config = AlertConfig(users, timed, faceRules), targets = alertTargets(timed, faceRules))
+        val state = AlertsUiState(stored = AlertConfig(users, timed, faceRules))
         val changed = state.withTarget(target.key) { it.withWindow("08:00" to "10:00") }
         assertTrue(changed.dirty)
         assertFalse(changed.withTarget(target.key) { it.withWindow("22:00" to "06:00") }.dirty)
@@ -359,5 +358,56 @@ class AlertRecipientsTest {
         assertEquals("300 seconds", tags.summary(JsonPrimitive("300")))
         assertNull(sound.parse(JsonPrimitive("4")))
         assertEquals("Allowed: 5 to 86400.", sound.hint)
+        // Only sounds keep fractions of a second.
+        assertEquals(JsonPrimitive(7.5), sound.parse(JsonPrimitive("7.5")))
+        assertNull(tags.parse(JsonPrimitive("7.5")))
+    }
+
+    private fun schedules(state: AlertsUiState) = state.config!!.cameras[0].jsonObject["detection"]!!.jsonObject["zones"]!!.jsonArray[0]
+        .jsonObject["object_rules"]!!.jsonArray[0].jsonObject["alert_schedules"]!!.jsonArray
+
+    @Test
+    fun addedScheduleStartsBlankAfterTheOthers() {
+        val state = loaded()
+        assertEquals(listOf(false, true), state.targets.filter { it.schedules == 2 }.map { it.lastSchedule })
+        // Other alerts have no schedules.
+        assertTrue(state.targets.filter { it.schedules == 0 }.none { it.lastSchedule })
+        val night = state.targets.first { it.title == "Person · Schedule 2" }
+        val added = state.withAddedSchedule(night.key, 7)
+        val blank = added.targets.first { it.title == "Person · Schedule 3" }
+        assertTrue(blank.blank && blank.lastSchedule)
+        assertEquals(schedules(state), JsonArray(schedules(added).take(2)))
+        assertEquals(JsonPrimitive("schedule-7"), schedules(added)[2].jsonObject["id"])
+        assertEquals(setOf(AlertSource.CAMERAS), added.changed)
+        // Taken away again, there is nothing to save.
+        val back = added.withoutSchedule(blank.key)
+        assertFalse(back.dirty)
+        assertEquals(state.config, back.config)
+    }
+
+    @Test
+    fun removingAScheduleKeepsWhatWasSetOnTheOthers() {
+        val state = loaded()
+        val (day, night) = state.targets.filter { it.schedules == 2 }
+        val edited = state.withTarget(night.key) { it.withWindow("22:00" to "06:00") }.withoutSchedule(day.key)
+        assertEquals(listOf(JsonPrimitive("night")), schedules(edited).map { it.jsonObject["id"] })
+        val left = edited.targets.first { it.schedules == 1 }
+        assertEquals("Person", left.title)
+        assertEquals("22:00" to "06:00", left.window)
+        assertEquals(listOf("user:2"), left.push)
+        assertTrue(edited.dirty)
+        // Everything but that object is as it was.
+        assertEquals(state.targets.drop(3), edited.targets.drop(2))
+        assertEquals(state.config!!.faceRules, edited.config!!.faceRules)
+    }
+
+    @Test
+    fun onlyTheEditedPartsAreSaved() {
+        val state = loaded()
+        assertTrue(state.changed.isEmpty())
+        val face = state.targets.last()
+        assertEquals(setOf(AlertSource.FACE_RULES), state.withTarget(face.key) { it.withChannel(RecipientChannel.PUSH, true) }.changed)
+        val offline = state.targets.first()
+        assertEquals(setOf(AlertSource.CAMERA_OFFLINE), state.withTarget(offline.key) { it.withChannel(RecipientChannel.PUSH, false) }.changed)
     }
 }

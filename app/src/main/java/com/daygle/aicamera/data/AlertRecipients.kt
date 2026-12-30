@@ -3,6 +3,7 @@ package com.daygle.aicamera.data
 import com.daygle.aicamera.data.model.AppUser
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -21,8 +22,8 @@ import java.util.Locale
  *
  * The alerts live inside the server's whole camera config (`GET/PUT
  * /api/cameras`) and face rules. The app edits that JSON in place and changes
- * nothing but the delivery, recipient lists, times, cooldown and AI Verify of
- * the alerts it touches, so settings the app doesn't model survive the round trip.
+ * nothing but the delivery, recipient lists, times, schedules, cooldown and AI
+ * Verify of the alerts it touches, so settings the app doesn't model survive the round trip.
  */
 
 enum class RecipientChannel { EMAIL, PUSH }
@@ -56,6 +57,8 @@ data class AlertTarget(
     val detected: Pair<String, String>? = null,
     /** How many seconds before it can go off again. Null for alerts that have none. */
     val cooldown: Double? = null,
+    /** How many schedules its object has, this one included. 0 for alerts that have none. */
+    val schedules: Int = 0,
     /** Null for alerts the vision model has nothing to check in. */
     val verify: AiVerify? = null,
 ) {
@@ -65,9 +68,14 @@ data class AlertTarget(
     /** The server takes equal times as none. */
     fun withWindow(times: Pair<String, String>?): AlertTarget = copy(window = times?.takeIf { it.first != it.second })
 
+    val lastSchedule: Boolean get() = schedules > 0 && path.last() == schedules - 1
+
+    /** A schedule nothing has been set on yet. */
+    val blank: Boolean get() = !emailOn && !pushOn && email.isEmpty() && push.isEmpty() && window == null
+
     /** Whether this alert is set as in [other], whatever order those ticked are in. */
     fun sameAs(other: AlertTarget): Boolean =
-        copy(email = other.email, push = other.push, verify = other.verify) == other &&
+        copy(email = other.email, push = other.push) == other &&
             email.toSet() == other.email.toSet() && push.toSet() == other.push.toSet()
 
     fun isOn(channel: RecipientChannel): Boolean = if (channel == RecipientChannel.EMAIL) emailOn else pushOn
@@ -222,6 +230,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
         pushOn: Boolean,
         inactive: Boolean,
         detected: Pair<String, String>? = null,
+        schedules: Int = 0,
         verify: AiVerify? = null,
     ) {
         targets += AlertTarget(
@@ -234,6 +243,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
             window = holder.window("notify").takeIf { source == AlertSource.CAMERAS },
             detected = detected,
             cooldown = (holder["cooldown_seconds"] as? JsonPrimitive)?.doubleOrNull,
+            schedules = schedules,
             verify = verify,
         )
     }
@@ -264,7 +274,8 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
                         AlertSource.CAMERAS,
                         rulePath + listOf("alert_schedules", si),
                         schedule, title, scope, schedule.flag("email_enabled"), schedule.flag("push_enabled"),
-                        inactive = zone.switchedOff || rule.switchedOff, detected = rule.window("active"), verify = verify,
+                        inactive = zone.switchedOff || rule.switchedOff, detected = rule.window("active"),
+                        schedules = schedules.size, verify = verify,
                     )
                 }
             }
@@ -373,10 +384,38 @@ internal fun withAlert(root: JsonArray, target: AlertTarget): JsonArray {
 internal fun withAiVerify(cameras: JsonArray, verify: AiVerify): JsonArray =
     withValues(cameras, verify.path, mapOf("ai_verify" to JsonPrimitive(verify.on), "ai_verify_skip_above" to JsonPrimitive(verify.skipAbove)))
 
+/**
+ * [cameras] with another schedule for the object of [target], after those it
+ * has. As on the web page it starts out sending nothing.
+ */
+internal fun withAddedSchedule(cameras: JsonArray, target: AlertTarget, now: Long): JsonArray =
+    withElement(cameras, target.path.dropLast(1)) { schedules ->
+        val added = mapOf(
+            "id" to JsonPrimitive("schedule-$now"),
+            "email_enabled" to JsonPrimitive(false),
+            "push_enabled" to JsonPrimitive(false),
+            "email_recipients" to JsonArray(emptyList()),
+            "push_recipients" to JsonArray(emptyList()),
+            "notify_start" to JsonNull,
+            "notify_end" to JsonNull,
+        )
+        JsonArray((schedules as JsonArray) + JsonObject(added))
+    }
+
+/** [cameras] without the schedule [target]. The server gives an object without any a blank one. */
+internal fun withoutSchedule(cameras: JsonArray, target: AlertTarget): JsonArray =
+    withElement(cameras, target.path.dropLast(1)) { schedules ->
+        JsonArray((schedules as JsonArray).filterIndexed { index, _ -> index != target.path.last() })
+    }
+
 /** [root] with [values] set on the object at [path]. */
-private fun withValues(root: JsonArray, path: List<Any>, values: Map<String, JsonElement>): JsonArray {
+private fun withValues(root: JsonArray, path: List<Any>, values: Map<String, JsonElement>): JsonArray =
+    withElement(root, path) { JsonObject((it as JsonObject) + values) }
+
+/** [root] with the element at [path] as [change] makes it. */
+private fun withElement(root: JsonArray, path: List<Any>, change: (JsonElement) -> JsonElement): JsonArray {
     fun update(element: JsonElement, rest: List<Any>): JsonElement {
-        if (rest.isEmpty()) return JsonObject((element as JsonObject) + values)
+        if (rest.isEmpty()) return change(element)
         return when (val step = rest.first()) {
             is Int -> JsonArray((element as JsonArray).mapIndexed { i, child -> if (i == step) update(child, rest.drop(1)) else child })
             is String -> JsonObject((element as JsonObject).mapValues { (key, child) -> if (key == step) update(child, rest.drop(1)) else child })
@@ -396,7 +435,14 @@ data class AlertConfig(
     val faceRules: JsonArray,
     /** Null when the server didn't send them; the screen then leaves them out. */
     val cameraOffline: JsonObject? = null,
-)
+) {
+    /** With the alert [target] is about as [target] has it, AI Verify aside. */
+    fun with(target: AlertTarget): AlertConfig = when (target.source) {
+        AlertSource.CAMERAS -> copy(cameras = withAlert(cameras, target))
+        AlertSource.FACE_RULES -> copy(faceRules = withAlert(faceRules, target))
+        AlertSource.CAMERA_OFFLINE -> copy(cameraOffline = cameraOffline?.let { withOfflineAlert(it, target) })
+    }
+}
 
 /**
  * Every alert of [config] as the Alerts screen shows it: old typed email
