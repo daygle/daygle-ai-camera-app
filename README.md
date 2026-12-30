@@ -5,7 +5,7 @@
 
 A modern, native Android client for your self-hosted [Daygle AI Camera](https://github.com/daygle/daygle-ai-camera) server. View live feeds, browse detection events, and play back recordings with high-performance native tools.
 
-The app is first of all a **viewer**: a fluid, mobile-first way to monitor your home or business. Administrators can also change alert recipients and AI Verify, apply AI Insights, download, update and delete the server's AI models, and edit camera profiles and common server settings from it; cameras, zones and AI rules are set up in your server's web dashboard.
+The app is first of all a **viewer**: a fluid, mobile-first way to monitor your home or business. Administrators can also change alert recipients and AI Verify, apply AI Insights, download, update and delete the server's AI models, choose the detection model each camera runs, and edit camera profiles and common server settings from it; cameras, zones and AI rules are set up in your server's web dashboard.
 
 ---
 

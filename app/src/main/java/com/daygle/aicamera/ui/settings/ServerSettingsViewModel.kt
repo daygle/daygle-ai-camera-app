@@ -9,6 +9,8 @@ import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.data.model.BackupDrive
 import com.daygle.aicamera.data.model.BackupStatus
 import com.daygle.aicamera.data.model.Camera
+import com.daygle.aicamera.data.model.CameraModel
+import com.daygle.aicamera.data.model.CameraModels
 import com.daygle.aicamera.data.serverErrorDetail
 import com.daygle.aicamera.ui.friendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -55,6 +57,12 @@ data class ServerSettingsUiState(
     val deletingModel: String? = null,
     /** The path of a model that could not be deleted, and why. */
     val deleteModelError: Pair<String, String>? = null,
+    /** Null until known, and when the server can't tell. */
+    val cameraModels: CameraModels? = null,
+    /** The id of the camera whose model is being saved. */
+    val savingCameraModel: String? = null,
+    /** The id of a camera whose model could not be changed, and why. */
+    val cameraModelError: Pair<String, String>? = null,
     /** Null until known. */
     val cameras: List<Camera>? = null,
     /** Null until known. */
@@ -324,6 +332,33 @@ class ServerSettingsViewModel @Inject constructor(
                     deleteModelError = if (gone) null else model.path to (serverErrorDetail(failure) ?: failure.friendlyMessage()),
                     // It would say a model that is gone was installed.
                     modelDownload = state.modelDownload?.takeUnless { gone && it.step != DownloadStep.LOST && it.model.id == model.id && it.size == model.size?.content },
+                )
+            }
+        }
+    }
+
+    suspend fun refreshCameraModels() {
+        val before = _state.value.cameraModels
+        val read = repository.cameraModels().getOrNull() ?: return
+        // One saved in the meantime is newer than what was read.
+        _state.update { if (it.savingCameraModel == null && it.cameraModels === before) it.copy(cameraModels = read) else it }
+    }
+
+    /** Have [camera] run the model at [path] from now on, or with null the server's own Detection Model. */
+    fun chooseCameraModel(camera: CameraModel, path: String?) {
+        val now = _state.value
+        if (now.loading || now.saving != null || now.savingCameraModel != null || now.deletingModel != null || path == camera.path) return
+        _state.update { it.copy(savingCameraModel = camera.id, cameraModelError = null, deleteModelError = null) }
+        viewModelScope.launch {
+            val result = repository.setCameraModel(camera.id, path)
+            val read = repository.cameraModels().getOrNull()
+            // It may be stored although the answer never came.
+            val failure = result.exceptionOrNull()?.takeUnless { read?.cameras?.any { it.id == camera.id && it.path == path } == true }
+            _state.update { state ->
+                state.copy(
+                    savingCameraModel = null,
+                    cameraModels = read ?: result.getOrNull()?.let { state.cameraModels?.with(it) } ?: state.cameraModels,
+                    cameraModelError = failure?.let { camera.id to (serverErrorDetail(it) ?: it.friendlyMessage()) },
                 )
             }
         }

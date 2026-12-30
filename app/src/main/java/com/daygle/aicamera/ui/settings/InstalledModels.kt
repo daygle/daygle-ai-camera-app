@@ -28,7 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** Whether models can't be installed, updated or deleted just now. */
 internal val ServerSettingsUiState.modelsBusy: Boolean
-    get() = loading || saving != null || deletingModel != null || modelDownload?.step == DownloadStep.RUNNING
+    get() = loading || saving != null || deletingModel != null || savingCameraModel != null || modelDownload?.step == DownloadStep.RUNNING
 
 /**
  * Whether the server could make [model] again better than it is. The server
@@ -60,16 +60,22 @@ internal fun checkNote(models: List<OllamaModel>): String {
     }
 }
 
-/** Why a detection model can't be deleted, or null when it can. The server also refuses one that a camera uses. */
+/** The cameras that were given [model] as their own. */
+internal fun ServerSettingsUiState.camerasUsing(model: AiModel): List<String> =
+    cameraModels?.cameras.orEmpty().filter { it.path == model.path }.map { it.displayName }
+
+/** Why a detection model can't be deleted, or null when it can. The server refuses the ones in use too. */
 internal fun ServerSettingsUiState.keepReason(model: AiModel): String? {
     val (key, setting) = if (model.family == "face") "face_model_path" to "Face Model" else "model_path" to "Detection Model"
     fun chosen(values: Map<String, *>) = (values[key] as? JsonPrimitive)?.content == model.path
+    val cameras = camerasUsing(model)
     val lost = modelDownload?.takeIf { it.updating && it.step == DownloadStep.LOST }
     return when {
         // An update that is still running would bring it back. One that isn't can be started again.
         lost?.model?.path == model.path -> "The server may still be updating it. To delete it, wait for that or update it again first."
         !model.canDelete && model.family == "face" -> "It is in use. To delete it, choose another Face Model or turn the face detector off, and save."
         !model.canDelete -> "It is in use. To delete it, choose another Detection Model and save."
+        cameras.isNotEmpty() -> "It is in use by ${cameras.joinToString()}. To delete it, choose another under Camera Models."
         // Saving would then point at a model that is gone.
         chosen(values(ServerSettingsGroup.AI)) && !chosen(baseline(ServerSettingsGroup.AI)) ->
             "You have chosen it as the $setting but not saved. To delete it, choose another first."
@@ -106,6 +112,7 @@ internal fun InstalledModelsSection(state: ServerSettingsUiState, viewModel: Ser
                 name = model.label,
                 details = listOfNotNull(
                     "In use".takeIf { model.active },
+                    state.camerasUsing(model).size.takeIf { it > 0 }?.let { "Used by ${counted(it, "camera")}" },
                     model.sizeBytes?.let(::formatBytes),
                     model.installedVersion?.takeIf { it != "unknown" }?.let { "Version $it" },
                 ).joinToString(" · "),

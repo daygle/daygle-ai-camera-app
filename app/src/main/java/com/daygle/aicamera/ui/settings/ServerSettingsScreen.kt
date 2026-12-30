@@ -124,6 +124,7 @@ fun ServerSettingsScreen(
                 footer = {
                     when (selected) {
                         ServerSettingsGroup.AI -> {
+                            CameraModelsSection(state, viewModel)
                             InstalledModelsSection(state, viewModel)
                             DownloadModelsSection(state, viewModel)
                         }
