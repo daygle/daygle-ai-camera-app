@@ -29,7 +29,7 @@ data class AlertsUiState(
     val error: String? = null,
     val config: AlertConfig? = null,
     val targets: List<AlertTarget> = emptyList(),
-    /** Keys of alerts whose delivery or recipients changed since the last load or save. */
+    /** Keys of alerts changed, AI Verify aside, since the last load or save. */
     val edited: Set<String> = emptySet(),
     /** Paths of object rules whose AI Verify changed since the last load or save. */
     val verifyEdited: Set<List<Any>> = emptySet(),
@@ -58,11 +58,9 @@ data class AlertsUiState(
     fun withTarget(key: String, change: (AlertTarget) -> AlertTarget): AlertsUiState {
         val changed = change(targets.firstOrNull { it.key == key } ?: return this)
         val stored = config?.let(::displayTargets)?.firstOrNull { it.key == key }
-        val same = stored != null && stored.emailOn == changed.emailOn && stored.pushOn == changed.pushOn &&
-            stored.email.toSet() == changed.email.toSet() && stored.push.toSet() == changed.push.toSet()
         return copy(
             targets = targets.map { if (it.key == key) changed else it },
-            edited = if (same) edited - key else edited + key,
+            edited = if (stored != null && changed.sameAs(stored)) edited - key else edited + key,
             message = null,
         )
     }
@@ -133,6 +131,11 @@ class AlertsViewModel @Inject constructor(
     fun onChannel(key: String, channel: RecipientChannel, on: Boolean) = _state.update { s ->
         s.withTarget(key) { it.withChannel(channel, on) }
     }
+
+    /** Set when an alert is sent; null for whenever it goes off. */
+    fun onWindow(key: String, times: Pair<String, String>?) = _state.update { s -> s.withTarget(key) { it.withWindow(times) } }
+
+    fun onCooldown(key: String, seconds: Double) = _state.update { s -> s.withTarget(key) { it.copy(cooldown = seconds) } }
 
     /** Every schedule of the rule [verify] is on changes with it. */
     fun onVerify(verify: AiVerify) = _state.update { it.withVerify(verify) }

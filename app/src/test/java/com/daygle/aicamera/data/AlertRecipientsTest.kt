@@ -2,6 +2,7 @@ package com.daygle.aicamera.data
 
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.ui.alerts.AlertsUiState
+import com.daygle.aicamera.ui.alerts.cooldownField
 import com.daygle.aicamera.ui.alerts.skipAboveValue
 import com.daygle.aicamera.ui.alerts.verifyNote
 import kotlinx.serialization.json.Json
@@ -301,5 +302,62 @@ class AlertRecipientsTest {
         assertTrue(state.copy(undeliverable = setOf(RecipientChannel.PUSH)).deliveryWarnings.single().startsWith("Push delivery is off"))
         val quiet = state.copy(undeliverable = RecipientChannel.entries.toSet(), targets = state.targets.map { it.copy(emailOn = false, pushOn = false) })
         assertTrue(quiet.deliveryWarnings.isEmpty())
+    }
+
+    private val timed = json.parseToJsonElement(
+        """[{"id": "front", "detection": {"zones": [{"id": "z1",
+            "object_rules": [{"label": "person", "active_start": "20:00", "active_end": "07:00", "alert_schedules": [
+                {"id": "a", "notify_start": "22:00", "notify_end": "06:00"}, {"id": "b", "notify_start": "06:00", "notify_end": "06:00"}]}],
+            "tripwire": {"cooldown_seconds": 0, "notify_start": null, "notify_end": null},
+            "ai_tags": {"cooldown_seconds": 300}}],
+            "sound": {"rules": [{"class": "dog_bark", "cooldown_seconds": 7.5, "active_start": "08:00", "active_end": "09:00"}]}}}]""",
+    ).jsonArray
+
+    @Test
+    fun findsTimesAndCooldowns() {
+        val targets = alertTargets(timed, faceRules)
+        assertEquals(listOf("22:00" to "06:00", null, null, null, null, null), targets.map { it.window })
+        assertEquals(listOf("20:00" to "07:00", "20:00" to "07:00", null, null, "08:00" to "09:00", null), targets.map { it.detected })
+        assertEquals(listOf(null, null, 0.0, 300.0, 7.5, null), targets.map { it.cooldown })
+        assertEquals(listOf(true, true, true, true, true, false), targets.map { it.timed })
+        assertFalse(cameraOfflineTarget(cameraOffline).timed)
+    }
+
+    @Test
+    fun savingTimesAndCooldownChangesOnlyThem() {
+        val none = JsonArray(emptyList())
+        val before = alertTargets(timed, none)
+        val sound = before.last()
+        // Saved as they are, nothing changes for the server.
+        assertEquals(before, before.fold(timed) { root, target -> withAlert(root, target) }.let { alertTargets(it, none) })
+        val updated = withAlert(withAlert(timed, sound.copy(cooldown = 60.0)), before[0].withWindow(null))
+        assertEquals(
+            listOf(before[0].copy(window = null)) + before.subList(1, 4) + sound.copy(cooldown = 60.0),
+            alertTargets(updated, none),
+        )
+        val rule = updated[0].jsonObject["detection"]!!.jsonObject["sound"]!!.jsonObject["rules"]!!.jsonArray[0].jsonObject
+        assertEquals("60", rule["cooldown_seconds"].toString())
+        // Face rules have neither.
+        val face = withAlert(faceRules, alertTargets(none, faceRules).single())[0].jsonObject
+        assertFalse(face.keys.any { it.startsWith("notify") || it.startsWith("cooldown") })
+    }
+
+    @Test
+    fun equalTimesMeanAnyTime() {
+        val target = alertTargets(timed, faceRules)[0]
+        assertNull(target.withWindow("08:00" to "08:00").window)
+        val state = AlertsUiState(config = AlertConfig(users, timed, faceRules), targets = alertTargets(timed, faceRules))
+        val changed = state.withTarget(target.key) { it.withWindow("08:00" to "10:00") }
+        assertTrue(changed.dirty)
+        assertFalse(changed.withTarget(target.key) { it.withWindow("22:00" to "06:00") }.dirty)
+    }
+
+    @Test
+    fun soundsHaveAShortestCooldown() {
+        val (crossing, tags, sound) = alertTargets(timed, JsonArray(emptyList())).takeLast(3).map(::cooldownField)
+        assertEquals("None", crossing.summary(JsonPrimitive("0")))
+        assertEquals("300 seconds", tags.summary(JsonPrimitive("300")))
+        assertNull(sound.parse(JsonPrimitive("4")))
+        assertEquals("Allowed: 5 to 86400.", sound.hint)
     }
 }

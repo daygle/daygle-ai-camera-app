@@ -21,9 +21,8 @@ import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.settings.FieldKind
 import com.daygle.aicamera.ui.settings.SelectionDialog
 import com.daygle.aicamera.ui.settings.SettingField
-import com.daygle.aicamera.ui.settings.TimeDialog
 import com.daygle.aicamera.ui.settings.ValueDialog
-import com.daygle.aicamera.ui.settings.clock
+import com.daygle.aicamera.ui.settings.WindowRows
 import com.daygle.aicamera.ui.settings.counted
 import com.daygle.aicamera.ui.settings.plainNumber
 import java.math.BigDecimal
@@ -33,7 +32,6 @@ import java.math.MathContext
 private val TRIGGERS = listOf(0.005 to "Very Sensitive", 0.01 to "Sensitive", 0.02 to "Normal", 0.04 to "Relaxed")
 
 /** Used when a rule is first given times. */
-private val FIRST_WINDOW = "18:00" to "06:00"
 
 private val OBJECT_CONFIDENCE = SettingField(
     "min_confidence", "Minimum Confidence", FieldKind.DECIMAL, 0.01, 1.0,
@@ -207,33 +205,14 @@ private fun MotionRows(rule: ZoneRule, enabled: Boolean, change: ((ZoneRule) -> 
 @Composable
 private fun WindowSection(rule: ZoneRule, enabled: Boolean, change: ((ZoneRule) -> ZoneRule) -> Unit) {
     val window = rule.window
-    var editing by remember { mutableStateOf<Boolean?>(null) }
-    if (window != null) {
-        editing?.let { start ->
-            TimeDialog(
-                title = if (start) "From" else "Until",
-                current = if (start) window.first else window.second,
-                onSet = { time -> change { if (start) it.withWindow(time, window.second) else it.withWindow(window.first, time) } },
-                onDismiss = { editing = null },
-            )
-        }
-    }
     SettingsSection(title = "When", icon = Icons.Filled.Schedule) {
-        SettingsSwitchRow(
+        WindowRows(
             title = "Only at Set Times",
             subtitle = if (window == null) "Recorded and alerted on at any time." else "Recorded and alerted on between these times.",
-            checked = window != null,
+            window = window,
             enabled = enabled,
-            onCheckedChange = { on ->
-                change { if (on) it.withWindow(FIRST_WINDOW.first, FIRST_WINDOW.second) else it.withWindow(null, null) }
-            },
+            onSet = { times -> change { it.withWindow(times?.first, times?.second) } },
         )
-        if (window != null) {
-            SettingsDivider()
-            SettingsRow(title = "From", value = clock(window.first), enabled = enabled, onClick = { editing = true })
-            SettingsDivider()
-            SettingsRow(title = "Until", value = clock(window.second), enabled = enabled, onClick = { editing = false })
-        }
     }
 }
 
