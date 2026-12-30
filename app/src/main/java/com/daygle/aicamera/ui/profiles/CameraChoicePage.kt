@@ -1,23 +1,13 @@
 package com.daygle.aicamera.ui.profiles
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,12 +20,12 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import com.daygle.aicamera.ui.components.SettingsDivider
 import com.daygle.aicamera.ui.components.SettingsRow
 import com.daygle.aicamera.ui.components.SettingsSection
 import com.daygle.aicamera.ui.settings.EditDialog
 import com.daygle.aicamera.ui.settings.SaveBar
+import com.daygle.aicamera.ui.settings.SearchDialog
 import com.daygle.aicamera.ui.settings.SelectionDialog
 import com.daygle.aicamera.ui.settings.SettingsSubScaffold
 import com.daygle.aicamera.ui.settings.TimeDialog
@@ -233,39 +223,12 @@ internal fun List<String>.matching(query: String): List<String> {
 
 @Composable
 private fun TimezoneDialog(current: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
     val all = remember(current) { timezones(current) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Timezone") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(all.matching(query), key = { it }) { zone ->
-                        Text(
-                            zone.replace('_', ' '),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (zone == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelect(zone)
-                                    onDismiss()
-                                }
-                                .padding(vertical = 12.dp),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    SearchDialog(
+        title = "Timezone",
+        options = { query -> all.matching(query).map { it to it.replace('_', ' ') } },
+        selectedKey = current,
+        onSelect = onSelect,
+        onDismiss = onDismiss,
     )
 }

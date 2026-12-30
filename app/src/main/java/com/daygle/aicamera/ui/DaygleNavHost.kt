@@ -30,6 +30,7 @@ import com.daygle.aicamera.ui.settings.ServerDetailsScreen
 import com.daygle.aicamera.ui.settings.ServerSettingsScreen
 import com.daygle.aicamera.ui.snapshots.SnapshotScreen
 import com.daygle.aicamera.ui.stats.ServerStatsScreen
+import com.daygle.aicamera.ui.zones.CameraZonesScreen
 import kotlinx.coroutines.flow.StateFlow
 
 private object Routes {
@@ -44,6 +45,7 @@ private object Routes {
     const val SERVER_STATS = "server_stats"
     const val SERVER_SETTINGS = "server_settings"
     const val CAMERA_PROFILES = "camera_profiles"
+    const val CAMERA_ZONES = "camera_zones"
     const val ABOUT = "about"
     const val PLAYER = "player/{recordingId}"
     const val SNAPSHOT = "snapshot/{eventId}"
@@ -115,6 +117,7 @@ fun DaygleNavHost(
                             onOpenServerStats = { navController.navigate(Routes.SERVER_STATS) },
                             onOpenServerSettings = { navController.navigate(Routes.SERVER_SETTINGS) },
                             onOpenCameraProfiles = { navController.navigate(Routes.CAMERA_PROFILES) },
+                            onOpenCameraZones = { navController.navigate(Routes.CAMERA_ZONES) },
                             onOpenAbout = { navController.navigate(Routes.ABOUT) },
                             onSignOut = signOut,
                         )
@@ -145,6 +148,9 @@ fun DaygleNavHost(
                     }
                     composable(Routes.CAMERA_PROFILES) {
                         CameraProfilesScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable(Routes.CAMERA_ZONES) {
+                        CameraZonesScreen(onBack = { navController.popBackStack() })
                     }
                     composable(Routes.SERVER_STATS) {
                         ServerStatsScreen(onBack = { navController.popBackStack() })

@@ -5,7 +5,7 @@
 
 A modern, native Android client for your self-hosted [Daygle AI Camera](https://github.com/daygle/daygle-ai-camera) server. View live feeds, browse detection events, and play back recordings with high-performance native tools.
 
-The app is first of all a **viewer**: a fluid, mobile-first way to monitor your home or business. Administrators can also change alert recipients and AI Verify, apply AI Insights, download, update and delete the server's AI models, choose the detection model each camera runs, and edit camera profiles and common server settings from it; cameras, zones and AI rules are set up in your server's web dashboard.
+The app is first of all a **viewer**: a fluid, mobile-first way to monitor your home or business. Administrators can also change alert recipients and AI Verify, apply AI Insights, download, update and delete the server's AI models, choose the detection model each camera runs, and edit camera zones, camera profiles and common server settings from it; cameras are added, and behaviour rules such as line crossing set up, in your server's web dashboard.
 
 ---
 
@@ -35,6 +35,7 @@ The app is first of all a **viewer**: a fluid, mobile-first way to monitor your 
 - **Activity Timeline** - Every camera's clips for a day on one timeline, or pick a single camera. Filter it by object group, object, sound or AI tag, and **Alert Only** narrows it to clips that fired an alert. Motion entries show the share of the zone that changed.
 - **Server Stats (admins)** - **Settings → Server Stats** shows the server's live CPU, load, RAM, GPU temperature and VRAM (as on the web System page, with the same warning levels), disk space and what recordings, snapshots and the database use against the retention limit, which cameras are offline, where each camera's video is decoded, and today's or all-time detection and alert counts. It refreshes every 5 seconds while open (storage needs a server with `/api/system/storage`).
 - **AI Insights (admins)** - **Settings → AI Insights** shows what your server's AI model suggests changing, as on the web AI page: raise a minimum confidence it keeps disagreeing with, ignore (or stop ignoring) a spot where it keeps saying an object is not there, shown outlined on the camera's picture, and AI tags it keeps naming that no alert watches. Every change asks first (needs a server with AI Insights).
+- **Camera Zones (admins)** - **Settings → Camera Zones** shows each camera's picture with its zones drawn on it. Draw a zone by tapping its corners, drag its corners or all of it, add or remove corners, or cover the full picture; undo any step. Name a zone, turn it off, delete it, and choose what it detects: objects and groups, motion and faces, each with recording, minimum confidence (or how much must move), size limits and set times. All of a camera's zones are saved together, and a change someone made to another zone meanwhile is kept. Line crossing, loitering and the other behaviour rules stay as they are and are changed on the server's Zones page, as is email and push delivery on its Alerts page.
 - **Camera Profiles (admins)** - **Settings → Camera Profiles** lists the Day and Night detection profiles your cameras choose from, with the cameras using each. View the built-in ones, create your own from scratch or by duplicating another, and edit them: saving updates every camera that uses the profile, and a setting left on *Global Default* follows the server's Live Performance value. Your own profiles can be deleted once no camera uses them. Choose each camera's Day and Night profile there too, and what switches it between them: sunrise and sunset at its location, set times, its own night mode (ONVIF), or you (needs a server with `/api/camera-profile-presets`).
 - **Role-aware** - The app reads your account's role from the server and only shows what it allows: viewer accounts don't see admin-only items such as Alerts, AI Insights or Server Stats, and the app doesn't send requests the server would refuse them.
 - **Real-time Push Alerts** - Stay notified with instant object/sound detection alerts delivered while the app is backgrounded.
@@ -187,5 +188,6 @@ app/src/main/java/com/daygle/aicamera/
     ├── snapshots/               # Snapshot library & viewer
     ├── stats/                   # Server stats: host health & activity
     ├── timeline/                # Camera-day activity timeline
+    ├── zones/                   # Camera zones: drawing them and what they detect (admins)
     └── settings/                # App preferences & server details
 ```
