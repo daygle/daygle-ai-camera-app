@@ -135,6 +135,20 @@ private fun choice(key: String, label: String, vararg choices: String) =
 private fun text(key: String, label: String, blank: Boolean = false) =
     SettingField(key, label, FieldKind.TEXT, allowBlank = blank)
 private fun secret(key: String, label: String) = SettingField(key, label, FieldKind.SECRET)
+
+/** `640x384` at the end of the file name of a model made for widescreen cameras. */
+private val WIDESCREEN_MODEL = Regex("""[-_](\d{2,4})x(\d{2,4})(?:\.onnx)?$""", RegexOption.IGNORE_CASE)
+
+/**
+ * The size of a widescreen model, from its file name as the server reads it.
+ * Null for a square one, which uses the Input Size setting; a widescreen
+ * model ignores that, as it is a single number.
+ */
+internal fun widescreenSize(modelPath: String): String? {
+    val (width, height) = WIDESCREEN_MODEL.find(modelPath)?.destructured ?: return null
+    return if (width.toInt() == height.toInt()) null else "$width×$height"
+}
+
 internal data class FieldSection(val title: String, val icon: ImageVector, val fields: List<SettingField>)
 
 internal val ServerSettingsGroup.label: String get() = when (this) {

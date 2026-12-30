@@ -233,7 +233,7 @@ internal fun ServerSettingsGroupPage(
             return@SettingsSubScaffold
         }
         val data = state.values(group)
-        val status = statusRows(group, data)
+        val status = statusRows(group, state.baseline(group))
         if (status.isNotEmpty()) {
             SettingsSection(title = "Status", icon = Icons.Filled.Info) {
                 Rows(status) { (title, value) -> SettingsRow(title = title, value = value) }
@@ -243,7 +243,18 @@ internal fun ServerSettingsGroupPage(
             val fields = section.fields.filter { shown(group, it, data) }
             if (fields.isEmpty()) continue
             SettingsSection(title = section.title, icon = section.icon) {
-                Rows(fields) { field -> SettingFieldRow(field, data[field.key], !saving) { onChange(field, it) } }
+                Rows(fields) { field ->
+                    val widescreen = if (group == ServerSettingsGroup.AI && field.key == "input_size") {
+                        widescreenSize((data["model_path"] as? JsonPrimitive)?.content.orEmpty())
+                    } else {
+                        null
+                    }
+                    if (widescreen != null) {
+                        SettingsRow(title = field.label, subtitle = "Set by the widescreen model.", value = "$widescreen ${field.unit}")
+                    } else {
+                        SettingFieldRow(field, data[field.key], !saving) { onChange(field, it) }
+                    }
+                }
             }
         }
     }
@@ -312,6 +323,7 @@ private val OPTIONAL_AI_KEYS =
 internal fun statusRows(group: ServerSettingsGroup, data: JsonObject): List<Pair<String, String>> {
     fun flag(key: String, title: String, yes: String, no: String) =
         (data[key] as? JsonPrimitive)?.booleanOrNull?.let { title to if (it) yes else no }
+    fun text(key: String) = (data[key] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
     return when (group) {
         ServerSettingsGroup.STORAGE ->
             listOfNotNull((data["database"] as? JsonPrimitive)?.let { "Database (Read-Only)" to it.content })
@@ -319,8 +331,24 @@ internal fun statusRows(group: ServerSettingsGroup, data: JsonObject): List<Pair
             flag("configured", "Tunnel Setup", "Configured", "Not Configured"),
             flag("running", "Tunnel", "Running", "Stopped"),
         )
-        ServerSettingsGroup.AI, ServerSettingsGroup.FACE_RECOGNITION ->
-            listOfNotNull(flag("model_loaded", "Model", "Loaded", "Not Loaded"))
+        ServerSettingsGroup.FACE_RECOGNITION -> listOfNotNull(flag("model_loaded", "Model", "Loaded", "Not Loaded"))
+        ServerSettingsGroup.AI -> {
+            val model = flag("model_loaded", "Model", text("model_name") ?: "Loaded", "Not Loaded")
+            // The rest describes the loaded model.
+            if (model == null || (data["model_loaded"] as? JsonPrimitive)?.booleanOrNull != true) return listOfNotNull(model)
+            val requested = text("precision")
+            listOfNotNull(
+                model,
+                text("model_input_size")?.let { "Resolution" to it },
+                text("active_precision")?.let { active ->
+                    val fellBack = requested != null && !requested.equals(active, ignoreCase = true)
+                    "Precision" to choiceLabel(active) + if (fellBack) " (${choiceLabel(requested)} requested)" else ""
+                },
+                text("active_device")?.let { "Device" to it },
+                ("Close-Ups" to "Tall close-ups lose some detail on this model file. Update it on the web Models page to fix that.")
+                    .takeIf { text("update_for_close_ups") == "true" },
+            )
+        }
         else -> emptyList()
     }
 }

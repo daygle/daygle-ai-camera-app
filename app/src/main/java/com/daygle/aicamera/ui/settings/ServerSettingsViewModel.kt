@@ -34,7 +34,8 @@ data class ServerSettingsUiState(
     val unavailable: Map<ServerSettingsGroup, String> = emptyMap(),
     val dashboardUrl: String? = null,
 ) {
-    private fun baseline(group: ServerSettingsGroup): JsonObject =
+    /** What the server sent, without the edits. */
+    internal fun baseline(group: ServerSettingsGroup): JsonObject =
         server[group.section] as? JsonObject ?: JsonObject(emptyMap())
 
     fun available(group: ServerSettingsGroup) = group.section in server
@@ -80,7 +81,10 @@ data class ServerSettingsUiState(
         reloadFailed: Boolean = false,
     ): ServerSettingsUiState {
         val normalized = refreshed?.get(group.section) as? JsonObject
-        val baseline = sanitizeSettings(group, JsonObject(baseline(group) + payload + normalized.orEmpty()))
+        // What the server reported before the save may no longer hold, such as the loaded model.
+        val fieldKeys = group.fields.map { it.key }.toSet()
+        val previous = if (normalized == null) baseline(group) else baseline(group).filterKeys { it in fieldKeys }
+        val baseline = sanitizeSettings(group, JsonObject(previous + payload + normalized.orEmpty()))
         return copy(
             saving = null,
             server = JsonObject(server + (group.section to baseline)),
@@ -98,7 +102,9 @@ internal fun sanitizeSettings(group: ServerSettingsGroup, data: JsonObject): Jso
     val keys = group.fields.filter { it.kind != FieldKind.SECRET }.map { it.key }.toSet()
     val status = when (group) {
         ServerSettingsGroup.TUNNEL -> setOf("configured", "running")
-        ServerSettingsGroup.AI -> setOf("model_loaded", "active_device", "active_precision")
+        ServerSettingsGroup.AI -> setOf(
+            "model_loaded", "model_name", "model_input_size", "update_for_close_ups", "active_device", "active_precision",
+        )
         ServerSettingsGroup.FACE_RECOGNITION -> setOf("model_loaded")
         ServerSettingsGroup.STORAGE -> setOf("database")
         else -> emptySet()
