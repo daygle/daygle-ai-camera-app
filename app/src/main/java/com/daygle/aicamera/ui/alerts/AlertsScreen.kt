@@ -47,13 +47,16 @@ import com.daygle.aicamera.ui.components.SettingsSwitchRow
 import com.daygle.aicamera.ui.settings.FieldKind
 import com.daygle.aicamera.ui.settings.SettingField
 import com.daygle.aicamera.ui.settings.ValueDialog
+import com.daygle.aicamera.ui.settings.WindowRows
+import com.daygle.aicamera.ui.settings.clock
 import com.daygle.aicamera.ui.settings.plainNumber
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Admins only: turn each alert's emails and pushes on or off, pick who gets
  * them with the same user picker as the server's web Alerts page, and set
- * which alerts the vision model checks first. When alerts are sent, their
- * cooldown and everything else stay on the web Alerts page.
+ * when they are sent, how soon they can go off again and which ones the vision
+ * model checks first. Adding alerts and schedules stays on the web Alerts page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,6 +121,8 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
                         enabled = !state.saving,
                         onVerify = viewModel::onVerify,
                         onChannel = { channel, on -> viewModel.onChannel(target.key, channel, on) },
+                        onWindow = { times -> viewModel.onWindow(target.key, times) },
+                        onCooldown = { seconds -> viewModel.onCooldown(target.key, seconds) },
                         onRecipient = { channel, value, checked -> viewModel.onRecipient(target.key, channel, value, checked) },
                     )
                 }
@@ -157,6 +162,8 @@ private fun AlertCard(
     enabled: Boolean,
     onVerify: (AiVerify) -> Unit,
     onChannel: (RecipientChannel, Boolean) -> Unit,
+    onWindow: (Pair<String, String>?) -> Unit,
+    onCooldown: (Double) -> Unit,
     onRecipient: (RecipientChannel, String, Boolean) -> Unit,
 ) {
     // One switch for both channels, and with nobody ticked its emails go to the From address.
@@ -185,6 +192,15 @@ private fun AlertCard(
         ChannelSection(target, RecipientChannel.EMAIL, users, enabled, onChannel, onRecipient)
         if (!offline) SettingsDivider()
         ChannelSection(target, RecipientChannel.PUSH, users, enabled, onChannel, onRecipient)
+        if (target.timed && (target.emailOn || target.pushOn)) {
+            SettingsDivider()
+            WindowRows("Only at Set Times", windowNote(target), target.window, enabled, onWindow)
+        }
+        // Also without email or push, as it holds back what is recorded too.
+        target.cooldown?.let { cooldown ->
+            SettingsDivider()
+            CooldownRow(target, cooldown, enabled, onCooldown)
+        }
         target.verify?.let { verify ->
             SettingsDivider()
             SettingsSwitchRow(
@@ -251,6 +267,46 @@ private fun ChannelSection(
             )
         }
     }
+}
+
+@Composable
+private fun windowNote(target: AlertTarget): String = listOfNotNull(
+    if (target.window == null) {
+        "Sent whenever it goes off."
+    } else {
+        "Sent only between these times, in the time zone of the administrator's web profile."
+    },
+    target.detected?.let { (start, end) -> "It is only detected from ${clock(start)} to ${clock(end)}." },
+).joinToString(" ")
+
+/** How long before an alert can go off again. */
+@Composable
+private fun CooldownRow(target: AlertTarget, cooldown: Double, enabled: Boolean, onSet: (Double) -> Unit) {
+    val field = cooldownField(target)
+    val value = plainNumber(cooldown.toString())
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        ValueDialog(field = field, current = value, onSet = { onSet(it.toDouble()) }, onDismiss = { editing = false })
+    }
+    SettingsRow(
+        title = field.label,
+        subtitle = if (target.perObject) "How long before the same object can set it off again." else "How long before it can go off again.",
+        value = field.summary(JsonPrimitive(value)),
+        enabled = enabled,
+        onClick = { editing = true },
+    )
+}
+
+/** Line crossings count the time for each object by itself. */
+private val AlertTarget.perObject: Boolean get() = path.lastOrNull() == "tripwire"
+
+/** The server raises a sound's cooldown to 5 seconds, and stores no more than a day for AI tags. */
+internal fun cooldownField(target: AlertTarget): SettingField {
+    val sound = "sound" in target.path
+    return SettingField(
+        "cooldown_seconds", "Cooldown", FieldKind.INTEGER, if (sound) 5.0 else 0.0, 86400.0,
+        unit = "seconds", zero = if (sound) null else "None",
+    )
 }
 
 private val SKIP_ABOVE = SettingField(

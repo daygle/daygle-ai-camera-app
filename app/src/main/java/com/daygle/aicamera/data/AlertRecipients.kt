@@ -21,8 +21,8 @@ import java.util.Locale
  *
  * The alerts live inside the server's whole camera config (`GET/PUT
  * /api/cameras`) and face rules. The app edits that JSON in place and changes
- * nothing but the delivery, recipient lists and AI Verify of the alerts it
- * touches, so settings the app doesn't model survive the round trip.
+ * nothing but the delivery, recipient lists, times, cooldown and AI Verify of
+ * the alerts it touches, so settings the app doesn't model survive the round trip.
  */
 
 enum class RecipientChannel { EMAIL, PUSH }
@@ -50,9 +50,26 @@ data class AlertTarget(
     val push: List<String>,
     /** What it detects, or its zone, is switched off, so it never goes off whatever is set here. */
     val inactive: Boolean = false,
+    /** When it is sent, or null for whenever it goes off. */
+    val window: Pair<String, String>? = null,
+    /** When it can go off at all, or null for always. Set with what is detected, not here. */
+    val detected: Pair<String, String>? = null,
+    /** How many seconds before it can go off again. Null for alerts that have none. */
+    val cooldown: Double? = null,
     /** Null for alerts the vision model has nothing to check in. */
     val verify: AiVerify? = null,
 ) {
+    /** Whether the server lets it have times. */
+    val timed: Boolean get() = source == AlertSource.CAMERAS
+
+    /** The server takes equal times as none. */
+    fun withWindow(times: Pair<String, String>?): AlertTarget = copy(window = times?.takeIf { it.first != it.second })
+
+    /** Whether this alert is set as in [other], whatever order those ticked are in. */
+    fun sameAs(other: AlertTarget): Boolean =
+        copy(email = other.email, push = other.push, verify = other.verify) == other &&
+            email.toSet() == other.email.toSet() && push.toSet() == other.push.toSet()
+
     fun isOn(channel: RecipientChannel): Boolean = if (channel == RecipientChannel.EMAIL) emailOn else pushOn
 
     fun recipients(channel: RecipientChannel): List<String> = if (channel == RecipientChannel.EMAIL) email else push
@@ -164,6 +181,12 @@ private fun JsonObject.flag(key: String): Boolean =
 /** On unless the server says otherwise, as rules and zones are. */
 private val JsonObject.switchedOff: Boolean get() = "enabled" in this && !flag("enabled")
 
+/** The server needs both times, and they must differ. */
+private fun JsonObject.window(kind: String): Pair<String, String>? {
+    val (start, end) = (str("${kind}_start") ?: return null) to (str("${kind}_end") ?: return null)
+    return (start to end).takeIf { start != end }
+}
+
 private fun titleCase(value: String): String =
     value.split('_', ' ').filter { it.isNotEmpty() }.joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) }
 
@@ -198,6 +221,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
         emailOn: Boolean,
         pushOn: Boolean,
         inactive: Boolean,
+        detected: Pair<String, String>? = null,
         verify: AiVerify? = null,
     ) {
         targets += AlertTarget(
@@ -207,6 +231,9 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
             email = recipientList(holder["email_recipients"]),
             push = recipientList(holder["push_recipients"]),
             inactive = inactive,
+            window = holder.window("notify").takeIf { source == AlertSource.CAMERAS },
+            detected = detected,
+            cooldown = (holder["cooldown_seconds"] as? JsonPrimitive)?.doubleOrNull,
             verify = verify,
         )
     }
@@ -237,7 +264,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
                         AlertSource.CAMERAS,
                         rulePath + listOf("alert_schedules", si),
                         schedule, title, scope, schedule.flag("email_enabled"), schedule.flag("push_enabled"),
-                        inactive = zone.switchedOff || rule.switchedOff, verify = verify,
+                        inactive = zone.switchedOff || rule.switchedOff, detected = rule.window("active"), verify = verify,
                     )
                 }
             }
@@ -257,6 +284,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
                 AlertSource.CAMERAS, listOf(ci, "detection", "sound", "rules", ri),
                 rule, "Sound · " + (rule.str("name") ?: titleCase(rule.str("class") ?: "sound")), cameraName,
                 rule.flag("email_enabled"), rule.flag("push_enabled"), inactive = sound?.switchedOff == true || rule.switchedOff,
+                detected = rule.window("active"),
             )
         }
     }
@@ -314,8 +342,8 @@ internal fun withOfflineAlert(settings: JsonObject, target: AlertTarget): JsonOb
     )
 
 /**
- * [root] with the delivery and recipients of the alert [target] is about as
- * [target] has them. Face rules store email recipients as a comma-separated
+ * [root] with the delivery, recipients, times and cooldown of the alert
+ * [target] is about as [target] has them. Face rules store email recipients as a comma-separated
  * string, as the server expects.
  */
 internal fun withAlert(root: JsonArray, target: AlertTarget): JsonArray {
@@ -327,12 +355,17 @@ internal fun withAlert(root: JsonArray, target: AlertTarget): JsonArray {
     return withValues(
         root,
         target.path,
-        mapOf(
-            "email_enabled" to JsonPrimitive(target.emailOn),
-            "push_enabled" to JsonPrimitive(target.pushOn),
-            "email_recipients" to email,
-            "push_recipients" to JsonArray(target.push.map { JsonPrimitive(it) }),
-        ),
+        buildMap {
+            put("email_enabled", JsonPrimitive(target.emailOn))
+            put("push_enabled", JsonPrimitive(target.pushOn))
+            put("email_recipients", email)
+            put("push_recipients", JsonArray(target.push.map { JsonPrimitive(it) }))
+            if (target.timed) {
+                put("notify_start", JsonPrimitive(target.window?.first))
+                put("notify_end", JsonPrimitive(target.window?.second))
+            }
+            target.cooldown?.let { put("cooldown_seconds", if (it % 1.0 == 0.0) JsonPrimitive(it.toLong()) else JsonPrimitive(it)) }
+        },
     )
 }
 

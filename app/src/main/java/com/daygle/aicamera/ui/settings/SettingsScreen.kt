@@ -120,7 +120,7 @@ fun SettingsScreen(
                 SettingsCategoryRow(
                     icon = Icons.Filled.NotificationsActive,
                     title = "Alerts",
-                    subtitle = "What is emailed and pushed, and to whom",
+                    subtitle = "What is emailed and pushed, when, and to whom",
                     onClick = onOpenAlerts
                 )
                 SettingsDivider()

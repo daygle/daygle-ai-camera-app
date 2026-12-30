@@ -11,9 +11,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.daygle.aicamera.ui.LocalUse24Hour
+import com.daygle.aicamera.ui.components.SettingsDivider
+import com.daygle.aicamera.ui.components.SettingsRow
+import com.daygle.aicamera.ui.components.SettingsSwitchRow
 import com.daygle.aicamera.ui.timeFormatter
 import java.time.LocalTime
 import java.time.format.DateTimeParseException
@@ -52,4 +59,42 @@ internal fun TimeDialog(title: String, current: String, onSet: (String) -> Unit,
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** The times to start from when a switch turns them on: the night. */
+private val FIRST_WINDOW = "18:00" to "06:00"
+
+/** A switch for a daily [window] and, while it is on, its times. Null is any time. */
+@Composable
+internal fun WindowRows(
+    title: String,
+    subtitle: String,
+    window: Pair<String, String>?,
+    enabled: Boolean,
+    onSet: (Pair<String, String>?) -> Unit,
+) {
+    var editing by remember { mutableStateOf<Boolean?>(null) }
+    if (window != null) {
+        editing?.let { start ->
+            TimeDialog(
+                title = if (start) "From" else "Until",
+                current = if (start) window.first else window.second,
+                onSet = { time -> onSet(if (start) time to window.second else window.first to time) },
+                onDismiss = { editing = null },
+            )
+        }
+    }
+    SettingsSwitchRow(
+        title = title,
+        subtitle = subtitle,
+        checked = window != null,
+        enabled = enabled,
+        onCheckedChange = { on -> onSet(if (on) FIRST_WINDOW else null) },
+    )
+    if (window != null) {
+        SettingsDivider()
+        SettingsRow(title = "From", value = clock(window.first), enabled = enabled, onClick = { editing = true })
+        SettingsDivider()
+        SettingsRow(title = "Until", value = clock(window.second), enabled = enabled, onClick = { editing = false })
+    }
 }
