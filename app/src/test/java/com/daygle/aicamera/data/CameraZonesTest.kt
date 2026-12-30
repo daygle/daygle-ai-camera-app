@@ -179,4 +179,22 @@ class CameraZonesTest {
         assertEquals(edited, mergeZones(twins, edited, twins))
         assertNull(mergeZones(twins, edited, listOf(drive.withName("Moved"), twins[1])))
     }
+
+    @Test
+    fun `a save whose answer got lost is only taken as saved when its own changes are there`() {
+        val mine = drive.withName("Mine")
+        val theirs = path.withName("Theirs")
+        val added = Zone.new(Zone.FULL_PICTURE, zones, 1)
+        // Tidied by the server, and with someone else's change.
+        assertTrue(zonesSaved(zones, listOf(mine, path), listOf(drive.withName("Mine."), theirs)))
+        // Only someone else's change is there.
+        assertFalse(zonesSaved(zones, listOf(mine, path), listOf(drive, theirs)))
+        assertFalse(zonesSaved(zones, listOf(mine, path), listOf(path)))
+        assertTrue(zonesSaved(zones, listOf(path), listOf(theirs)))
+        assertFalse(zonesSaved(zones, listOf(path), listOf(drive, theirs)))
+        assertTrue(zonesSaved(zones, zones + added, listOf(drive, theirs, added)))
+        assertFalse(zonesSaved(zones, zones + added, listOf(drive, theirs)))
+        val twins = listOf(drive, drive.withName("Twin"))
+        assertFalse(zonesSaved(twins, listOf(mine, twins[1]), twins))
+    }
 }

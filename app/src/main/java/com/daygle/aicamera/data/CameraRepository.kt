@@ -582,7 +582,7 @@ class CameraRepository(
         } catch (lost: IOException) {
             // The answer got lost, which says nothing about the save: see whether it went through.
             val after = suspendRunCatching { readZonedCameras() }.getOrNull()?.firstOrNull { it.id == camera.id }
-            if (after == null || after.zones == current.zones) throw lost
+            if (after == null || !zonesSaved(current.zones, zones, after.zones)) throw lost
             after
         }
         ZoneSave.Saved(saved ?: current.copy(zones = zones))

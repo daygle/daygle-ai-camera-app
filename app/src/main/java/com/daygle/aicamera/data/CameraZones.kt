@@ -251,6 +251,19 @@ internal fun mergeZones(base: List<Zone>, edited: List<Zone>, server: List<Zone>
     return kept + edited.filter { it.id !in was && it.id !in now }
 }
 
+/**
+ * Whether [server] shows that [sent] was saved over [before]. The server
+ * tidies what it stores, so each zone this save changed must be changed there
+ * too; one changed elsewhere meanwhile says nothing about this save.
+ */
+internal fun zonesSaved(before: List<Zone>, sent: List<Zone>, server: List<Zone>): Boolean {
+    val (was, mine, now) = listOf(before, sent, server).map { zones -> zones.associateBy { it.id } }
+    // Zones that share an id can't be told apart.
+    if (was.size != before.size || mine.size != sent.size) return false
+    val changed = (was.keys + mine.keys).filter { was[it] != mine[it] }
+    return changed.all { if (it in mine) it in now && now[it] != was[it] else it !in now }
+}
+
 /** How saving a camera's zones went when the server answered. */
 sealed interface ZoneSave {
     data class Saved(val camera: ZonedCamera) : ZoneSave
