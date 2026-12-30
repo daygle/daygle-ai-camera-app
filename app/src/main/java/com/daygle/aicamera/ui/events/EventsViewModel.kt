@@ -276,6 +276,7 @@ class EventsViewModel @Inject constructor(private val repository: CameraReposito
 
     private fun reloadEvents() {
         val query = filter.toQuery().forServer(tagsApart)
+        repository.refreshLabelColors()
         pager.reload({ cursor -> repository.eventsPage(query, cursor) })
     }
 

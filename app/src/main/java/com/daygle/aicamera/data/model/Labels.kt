@@ -16,6 +16,12 @@ fun isSoundLabel(label: String?): Boolean {
     return normalized in SOUND_CLASS_IDS || normalized.contains("sound")
 }
 
+/** The id of the first sound among [labels] (`dog_bark`), which the server keeps its colour under; null when none is. */
+fun soundId(labels: Iterable<String?>): String? =
+    labels.firstNotNullOfOrNull { label ->
+        label?.trim()?.lowercase(Locale.ROOT)?.replace(" ", "_")?.takeIf(SOUND_CLASS_IDS::contains)
+    }
+
 /** Returns true if the label identifies a motion detection. */
 fun isMotionLabel(label: String?): Boolean {
     val normalized = label?.trim()?.lowercase(Locale.ROOT)?.replace(" ", "_") ?: return false

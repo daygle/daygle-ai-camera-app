@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -17,11 +20,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.daygle.aicamera.ui.alerts.AlertsScreen
 import com.daygle.aicamera.ui.components.LoadingState
+import com.daygle.aicamera.ui.components.LocalLabelColors
 import com.daygle.aicamera.ui.connect.ConnectScreen
 import com.daygle.aicamera.ui.insights.AiInsightsScreen
 import com.daygle.aicamera.ui.notifications.NotificationsScreen
 import com.daygle.aicamera.ui.onboarding.OnboardingScreen
 import com.daygle.aicamera.ui.player.PlayerScreen
+import com.daygle.aicamera.ui.player.parseOverlayBoxColors
 import com.daygle.aicamera.ui.profiles.CameraProfilesScreen
 import com.daygle.aicamera.ui.settings.AboutScreen
 import com.daygle.aicamera.ui.settings.GeneralSettingsScreen
@@ -62,6 +67,19 @@ private object Routes {
 @Composable
 fun DaygleNavHost(
     rootViewModel: RootViewModel = hiltViewModel(),
+    snapshotEventId: StateFlow<Int?>,
+    onSnapshotEventConsumed: () -> Unit,
+) {
+    val labelColors by rootViewModel.labelColors.collectAsStateWithLifecycle()
+    val colors = remember(labelColors) { parseOverlayBoxColors(labelColors).mapValues { (_, argb) -> Color(argb) } }
+    CompositionLocalProvider(LocalLabelColors provides colors) {
+        DaygleScreens(rootViewModel, snapshotEventId, onSnapshotEventConsumed)
+    }
+}
+
+@Composable
+private fun DaygleScreens(
+    rootViewModel: RootViewModel,
     snapshotEventId: StateFlow<Int?>,
     onSnapshotEventConsumed: () -> Unit,
 ) {

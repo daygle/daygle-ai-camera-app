@@ -24,7 +24,7 @@ internal data class SoundColorsUiState(
     val saveError: String? = null,
 )
 
-/** Admins only: the colour of each sound on the server's web pages. Each is saved as it is chosen. */
+/** Admins only: the colour of each sound in lists. Each is saved as it is chosen. */
 @HiltViewModel
 class SoundColorsViewModel @Inject constructor(
     private val repository: CameraRepository,
