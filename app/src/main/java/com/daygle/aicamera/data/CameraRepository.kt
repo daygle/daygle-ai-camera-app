@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -79,6 +80,11 @@ class CameraRepository(
 ) {
 
     private val _account = MutableStateFlow<AuthUser?>(null)
+
+    private val _labelColors = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** `#rrggbb` by label, as last read by [refreshLabelColors]. Empty until then. */
+    val labelColors: StateFlow<Map<String, String>> = _labelColors.asStateFlow()
 
     /** Work that outlives the screen that started it (a background sign-in). */
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -125,6 +131,7 @@ class CameraRepository(
             }
             // A different server or account: forget the old role first.
             _account.value = null
+            _labelColors.value = emptyMap()
             refreshAccount()
         } else {
             restoreSavedSession(connection)
@@ -178,6 +185,7 @@ class CameraRepository(
         // expires. Best effort - signing out must work offline.
         session.logout()
         _account.value = null
+        _labelColors.value = emptyMap()
         try {
             settings.clear()
         } finally {
@@ -621,6 +629,7 @@ class CameraRepository(
      */
     suspend fun saveLabelColor(label: String, color: String?): Result<Map<String, String>> = withCsrf { csrf, origin ->
         labelColors(session.api.saveObjectSettings(csrf, origin, withLabelColor(session.api.objectSettings(), label, color)))
+            .also { refreshLabelColors() }
     }
 
     /** Whether a camera is being listened to, and if not why. */
@@ -659,6 +668,20 @@ class CameraRepository(
     /** Per-label overlay box colours (`label -> #rrggbb`) set on the server's Objects page. */
     suspend fun overlayBoxColors(): Result<Map<String, String>> =
         suspendRunCatching { session.api.overlayBoxColors().boxColors }
+
+    /**
+     * Re-read [labelColors] in the background. Lists call this when they load,
+     * so a colour changed on the server shows after a refresh. A failure (an
+     * older server, or none in reach) keeps the ones known.
+     */
+    fun refreshLabelColors() {
+        val server = session.currentBaseUrl
+        backgroundScope.launch {
+            overlayBoxColors()
+                .onSuccess { colors -> if (session.currentBaseUrl == server) _labelColors.value = colors }
+                .onFailure { Log.w(TAG, "Could not read the label colours", it) }
+        }
+    }
 
     /** Host CPU, load, RAM, GPU and video decoding (admin only). */
     suspend fun serverResources(): Result<ServerResources> = suspendRunCatching { session.api.systemResources() }

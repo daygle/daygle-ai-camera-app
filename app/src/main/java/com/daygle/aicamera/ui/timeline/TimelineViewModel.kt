@@ -7,6 +7,7 @@ import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.TimelineCamera
 import com.daygle.aicamera.data.model.TimelineResponse
 import com.daygle.aicamera.data.model.TimelineSegmentDto
+import com.daygle.aicamera.data.model.soundId
 import com.daygle.aicamera.ui.friendlyMessage
 import com.daygle.aicamera.ui.isContinuous
 import com.daygle.aicamera.ui.isMotion
@@ -35,6 +36,8 @@ data class TimelineSegment(
     val recordingId: Int,
     val startMinute: Float,
     val durationMinutes: Float,
+    /** The sound that was heard, for its colour. */
+    val sound: String? = null,
 )
 
 data class TimelineReady(
@@ -223,6 +226,7 @@ class TimelineViewModel @Inject constructor(
         // Switching days quickly must not let an older, slower response
         // overwrite the day the user is now looking at.
         loadJob?.cancel()
+        repository.refreshLabelColors()
         loadJob = viewModelScope.launch {
             val timelineResult = loadTimelineDay { camera ->
                 repository.recordingsTimeline(
@@ -330,6 +334,7 @@ class TimelineViewModel @Inject constructor(
                 recordingId = recording.id,
                 startMinute = time.toSecondOfDay() / 60f,
                 durationMinutes = (recording.durationSeconds / 60.0).coerceAtLeast(1.0).toFloat(),
+                sound = soundId(listOf(recording.triggerLabel) + recording.labels),
             )
 
             when {
@@ -370,6 +375,7 @@ class TimelineViewModel @Inject constructor(
             recordingId = id,
             startMinute = (timelineStartSeconds / 60.0).toFloat(),
             durationMinutes = (timelineDurationSeconds / 60.0).coerceAtLeast(1.0).toFloat(),
+            sound = soundId(listOf(triggerLabel) + labels),
         )
     }
 

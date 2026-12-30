@@ -105,11 +105,14 @@ import com.daygle.aicamera.ui.components.ErrorState
 import com.daygle.aicamera.ui.components.FalsePositiveButton
 import com.daygle.aicamera.ui.components.InsightChips
 import com.daygle.aicamera.ui.components.LoadingState
+import com.daygle.aicamera.ui.components.SoundColors
 import com.daygle.aicamera.ui.components.ZoomableImage
+import com.daygle.aicamera.ui.components.soundColors
 import com.daygle.aicamera.ui.events.cameraDisplayName
 import com.daygle.aicamera.ui.events.dateRangeLabel
 import com.daygle.aicamera.ui.events.isMotionEvent
 import com.daygle.aicamera.ui.events.isSoundEvent
+import com.daygle.aicamera.ui.events.soundId
 import com.daygle.aicamera.ui.events.summaryDetections
 import com.daygle.aicamera.ui.formatDetectionSummary
 import com.daygle.aicamera.ui.formatEventLabel
@@ -567,7 +570,7 @@ private fun SnapshotRow(
                         modifier = Modifier.weight(1f)
                     )
                     when {
-                        isSoundEvent(event) -> EventTypeBadge(mode = "Sound")
+                        isSoundEvent(event) -> EventTypeBadge(mode = "Sound", sound = soundColors(remember(event) { event.soundId() }))
                         isMotionEvent(event) -> EventTypeBadge(mode = "Motion")
                     }
                 }
@@ -661,14 +664,14 @@ private fun SnapshotRow(
 }
 
 @Composable
-private fun EventTypeBadge(mode: String) {
+private fun EventTypeBadge(mode: String, sound: SoundColors = soundColors(null)) {
     val container = when (mode) {
-        "Sound" -> MaterialTheme.colorScheme.tertiaryContainer
+        "Sound" -> sound.container
         "Motion" -> MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val onContainer = when (mode) {
-        "Sound" -> MaterialTheme.colorScheme.onTertiaryContainer
+        "Sound" -> sound.content
         "Motion" -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onPrimaryContainer
     }

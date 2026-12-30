@@ -221,7 +221,7 @@ private fun CameraList(
             }
         }
         SettingsCard {
-            SettingsRow(title = "Sound Colours", subtitle = "How each sound is shown on the server's web pages", onClick = onOpenColors)
+            SettingsRow(title = "Sound Colours", subtitle = "How each sound is shown in lists", onClick = onOpenColors)
         }
     }
 }

@@ -6,8 +6,8 @@ import kotlinx.serialization.json.contentOrNull
 import java.util.Locale
 
 /*
- * The colour of each sound's label on the server's web pages. The server keeps
- * them with the colours of objects, in its Objects settings, and replaces all
+ * The colour of each sound in lists, here and on the server's web pages. The
+ * server keeps them with the colours of objects, in its Objects settings, and replaces all
  * of those with what it is sent.
  */
 

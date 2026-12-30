@@ -31,6 +31,9 @@ class RootViewModel @Inject constructor(
     private val _start = MutableStateFlow(StartDestination.LOADING)
     val start: StateFlow<StartDestination> = _start.asStateFlow()
 
+    /** The server's `#rrggbb` colours by label, for the lists. */
+    val labelColors: StateFlow<Map<String, String>> = repository.labelColors
+
     /** Whether a saved connection was restored at launch. */
     private var hasConnection = false
 

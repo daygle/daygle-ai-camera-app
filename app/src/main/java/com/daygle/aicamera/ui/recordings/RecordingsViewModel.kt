@@ -257,6 +257,7 @@ class RecordingsViewModel @Inject constructor(
 
     private fun reloadRecordings() {
         val query = filter.toQuery().forServer(tagsApart)
+        repository.refreshLabelColors()
         pager.reload({ cursor -> repository.recordingsPage(query, cursor, savedOnly) })
     }
 

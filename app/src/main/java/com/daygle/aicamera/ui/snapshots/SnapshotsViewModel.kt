@@ -228,6 +228,7 @@ class SnapshotsViewModel @Inject constructor(
 
     private fun reloadSnapshots() {
         val query = filter.toQuery().forServer(tagsApart)
+        repository.refreshLabelColors()
         pager.reload({ cursor -> repository.snapshotsPage(query, cursor) })
     }
 

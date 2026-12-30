@@ -79,7 +79,7 @@ internal fun colorName(color: String?): String = when (color) {
     else -> PALETTE.firstOrNull { it.first == color }?.second ?: color
 }
 
-/** Admins only: the colour each sound's label has on the server's web pages, for all cameras. */
+/** Admins only: the colour each sound has in lists, here and on the server's web pages, for all cameras. */
 @Composable
 fun SoundColorsScreen(
     onBack: () -> Unit,
@@ -112,7 +112,7 @@ fun SoundColorsScreen(
             OutlinedButton(onClick = viewModel::load, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Try Again") }
             return@SettingsSubScaffold
         }
-        Note("The colour of each sound's label on the server's web pages, for every camera. This app's own lists don't use it.")
+        Note("The colour of each sound in this app's lists and on the server's web pages. It applies to every camera and every user.")
         state.saveError?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 4.dp))
         }
