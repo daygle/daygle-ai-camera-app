@@ -611,6 +611,18 @@ class CameraRepository(
     /** Every sound the server can listen for. */
     suspend fun soundClasses(): Result<List<SoundClass>> = suspendRunCatching { session.api.soundClasses().classes }
 
+    /** Admin only: `#rrggbb` by label, for the objects and sounds that have a colour of their own. */
+    suspend fun labelColors(): Result<Map<String, String>> = suspendRunCatching { labelColors(session.api.objectSettings()) }
+
+    /**
+     * Admin only: give [label] a `#rrggbb` [color], or the default one for
+     * null. A save replaces all of the Objects settings, so they are read
+     * again first to keep the others. Returns the colours as stored.
+     */
+    suspend fun saveLabelColor(label: String, color: String?): Result<Map<String, String>> = withCsrf { csrf, origin ->
+        labelColors(session.api.saveObjectSettings(csrf, origin, withLabelColor(session.api.objectSettings(), label, color)))
+    }
+
     /** Whether a camera is being listened to, and if not why. */
     suspend fun soundStatus(cameraId: String): Result<SoundStatus> = suspendRunCatching { session.api.soundStatus(cameraId) }
 

@@ -308,6 +308,18 @@ interface DaygleApi {
     @GET("api/settings/label_groups")
     suspend fun labelGroups(): LabelGroups
 
+    /** Admin only. How objects are treated, and the colour of each label (`box_colors`), sounds included. */
+    @GET("api/settings/objects")
+    suspend fun objectSettings(): JsonObject
+
+    /** Admin only. Replaces all of [objectSettings]; what is left out goes back to its default. */
+    @PUT("api/settings/objects")
+    suspend fun saveObjectSettings(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
     /** The sounds the server can listen for. */
     @GET("api/sound/classes")
     suspend fun soundClasses(): SoundClasses
