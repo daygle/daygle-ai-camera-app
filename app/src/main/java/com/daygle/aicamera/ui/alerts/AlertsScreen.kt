@@ -50,13 +50,15 @@ import com.daygle.aicamera.ui.settings.ValueDialog
 import com.daygle.aicamera.ui.settings.WindowRows
 import com.daygle.aicamera.ui.settings.clock
 import com.daygle.aicamera.ui.settings.plainNumber
+import com.daygle.aicamera.ui.zones.ConfirmDialog
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Admins only: turn each alert's emails and pushes on or off, pick who gets
  * them with the same user picker as the server's web Alerts page, and set
- * when they are sent, how soon they can go off again and which ones the vision
- * model checks first. Adding alerts and schedules stays on the web Alerts page.
+ * when they are sent, on how many schedules, how soon they can go off again
+ * and which ones the vision model checks first. Adding alerts for people stays
+ * on the web Alerts page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,6 +125,8 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
                         onChannel = { channel, on -> viewModel.onChannel(target.key, channel, on) },
                         onWindow = { times -> viewModel.onWindow(target.key, times) },
                         onCooldown = { seconds -> viewModel.onCooldown(target.key, seconds) },
+                        onAddSchedule = { viewModel.onAddSchedule(target.key) },
+                        onRemoveSchedule = { viewModel.onRemoveSchedule(target.key) },
                         onRecipient = { channel, value, checked -> viewModel.onRecipient(target.key, channel, value, checked) },
                     )
                 }
@@ -164,6 +168,8 @@ private fun AlertCard(
     onChannel: (RecipientChannel, Boolean) -> Unit,
     onWindow: (Pair<String, String>?) -> Unit,
     onCooldown: (Double) -> Unit,
+    onAddSchedule: () -> Unit,
+    onRemoveSchedule: () -> Unit,
     onRecipient: (RecipientChannel, String, Boolean) -> Unit,
 ) {
     // One switch for both channels, and with nobody ticked its emails go to the From address.
@@ -215,7 +221,40 @@ private fun AlertCard(
                 SkipAboveRow(verify, enabled, onVerify)
             }
         }
+        if (target.schedules > 1) {
+            SettingsDivider()
+            RemoveScheduleRow(target, enabled, onRemoveSchedule)
+        }
+        if (target.lastSchedule) {
+            SettingsDivider()
+            SettingsRow(
+                title = "Add Schedule",
+                subtitle = "To send this alert to other people or at other times as well.",
+                enabled = enabled,
+                onClick = onAddSchedule,
+            )
+        }
     }
+}
+
+@Composable
+private fun RemoveScheduleRow(target: AlertTarget, enabled: Boolean, onRemove: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm) {
+        ConfirmDialog(
+            title = "Remove This Schedule?",
+            text = "${target.title} for ${target.scope} is no longer sent, once you save. Other schedules stay.",
+            action = "Remove",
+            onConfirm = onRemove,
+            onDismiss = { confirm = false },
+        )
+    }
+    SettingsRow(
+        title = "Remove Schedule",
+        destructive = true,
+        enabled = enabled,
+        onClick = { if (target.blank) onRemove() else confirm = true },
+    )
 }
 
 /** The switch for one channel and, while it is on, who gets it. */
@@ -300,11 +339,11 @@ private fun CooldownRow(target: AlertTarget, cooldown: Double, enabled: Boolean,
 /** Line crossings count the time for each object by itself. */
 private val AlertTarget.perObject: Boolean get() = path.lastOrNull() == "tripwire"
 
-/** The server raises a sound's cooldown to 5 seconds, and stores no more than a day for AI tags. */
+/** The server raises a sound's cooldown to 5 seconds and keeps fractions of one, and stores no more than a day for AI tags. */
 internal fun cooldownField(target: AlertTarget): SettingField {
     val sound = "sound" in target.path
     return SettingField(
-        "cooldown_seconds", "Cooldown", FieldKind.INTEGER, if (sound) 5.0 else 0.0, 86400.0,
+        "cooldown_seconds", "Cooldown", if (sound) FieldKind.DECIMAL else FieldKind.INTEGER, if (sound) 5.0 else 0.0, 86400.0,
         unit = "seconds", zero = if (sound) null else "None",
     )
 }

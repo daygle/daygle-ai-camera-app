@@ -8,12 +8,11 @@ import com.daygle.aicamera.data.AlertSource
 import com.daygle.aicamera.data.AlertTarget
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.RecipientChannel
-import com.daygle.aicamera.data.alertTargets
 import com.daygle.aicamera.data.displayTargets
 import com.daygle.aicamera.data.serverErrorDetail
+import com.daygle.aicamera.data.withAddedSchedule
 import com.daygle.aicamera.data.withAiVerify
-import com.daygle.aicamera.data.withAlert
-import com.daygle.aicamera.data.withOfflineAlert
+import com.daygle.aicamera.data.withoutSchedule
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,12 +26,9 @@ data class AlertsUiState(
     /** The signed-in account isn't an admin: the server won't share alerts. */
     val notAdmin: Boolean = false,
     val error: String? = null,
-    val config: AlertConfig? = null,
-    val targets: List<AlertTarget> = emptyList(),
-    /** Keys of alerts changed, AI Verify aside, since the last load or save. */
-    val edited: Set<String> = emptySet(),
-    /** Paths of object rules whose AI Verify changed since the last load or save. */
-    val verifyEdited: Set<List<Any>> = emptySet(),
+    /** The alerts as the server has them, and as edited here. */
+    val stored: AlertConfig? = null,
+    val config: AlertConfig? = stored,
     /** Why the vision model's last request failed, when it did. */
     val modelError: String? = null,
     /** Channels the server can't send any alert on. */
@@ -40,7 +36,19 @@ data class AlertsUiState(
     val saving: Boolean = false,
     val message: String? = null,
 ) {
-    val dirty: Boolean get() = edited.isNotEmpty() || verifyEdited.isNotEmpty()
+    val targets: List<AlertTarget> by lazy { config?.let(::displayTargets).orEmpty() }
+
+    /** Which parts of the config have changes to save. Set back as it was, an alert has none. */
+    val changed: Set<AlertSource> by lazy {
+        val before = stored?.let(::displayTargets).orEmpty().groupBy { it.source }
+        val after = targets.groupBy { it.source }
+        after.keys.filterTo(mutableSetOf()) { source ->
+            val (was, now) = before[source].orEmpty() to after[source].orEmpty()
+            was.size != now.size || was.zip(now).any { (a, b) -> !b.sameAs(a) }
+        }
+    }
+
+    val dirty: Boolean get() = changed.isNotEmpty()
 
     /** Shown while an alert relies on a model that isn't answering. */
     val verifyWarning: String?
@@ -54,24 +62,23 @@ data class AlertsUiState(
             "$name delivery is off or not set up on the server, so no alert is $sent. See Settings > Server Settings > $name Delivery."
         }
 
-    /** With the alert [key] as [change] makes it; back as it was stored, there is nothing to save. */
-    fun withTarget(key: String, change: (AlertTarget) -> AlertTarget): AlertsUiState {
-        val changed = change(targets.firstOrNull { it.key == key } ?: return this)
-        val stored = config?.let(::displayTargets)?.firstOrNull { it.key == key }
-        return copy(
-            targets = targets.map { if (it.key == key) changed else it },
-            edited = if (stored != null && changed.sameAs(stored)) edited - key else edited + key,
-            message = null,
-        )
-    }
+    /** With the alert [key] as [change] makes it. */
+    fun withTarget(key: String, change: (AlertTarget) -> AlertTarget): AlertsUiState =
+        edit(key) { config, target -> config.with(change(target)) }
 
-    fun withVerify(verify: AiVerify): AlertsUiState {
-        val stored = config?.let { alertTargets(it.cameras, it.faceRules) }.orEmpty().firstNotNullOfOrNull { target -> target.verify?.takeIf { it.path == verify.path } }
-        return copy(
-            targets = targets.map { if (it.verify?.path == verify.path) it.copy(verify = verify) else it },
-            verifyEdited = if (verify == stored) verifyEdited - setOf(verify.path) else verifyEdited + setOf(verify.path),
-            message = null,
-        )
+    fun withVerify(verify: AiVerify): AlertsUiState =
+        copy(config = config?.let { it.copy(cameras = withAiVerify(it.cameras, verify)) }, message = null)
+
+    /** Give the object of the schedule [key] another one. */
+    fun withAddedSchedule(key: String, now: Long): AlertsUiState =
+        edit(key) { config, target -> config.copy(cameras = withAddedSchedule(config.cameras, target, now)) }
+
+    fun withoutSchedule(key: String): AlertsUiState =
+        edit(key) { config, target -> config.copy(cameras = withoutSchedule(config.cameras, target)) }
+
+    private fun edit(key: String, change: (AlertConfig, AlertTarget) -> AlertConfig): AlertsUiState {
+        val target = targets.firstOrNull { it.key == key } ?: return this
+        return copy(config = config?.let { change(it, target) }, message = null)
     }
 }
 
@@ -96,7 +103,7 @@ class AlertsViewModel @Inject constructor(
                         if (config == null) {
                             AlertsUiState(loading = false, notAdmin = true)
                         } else {
-                            AlertsUiState(loading = false, config = config, targets = displayTargets(config))
+                            AlertsUiState(loading = false, stored = config)
                         }
                     }
                     if (config != null) {
@@ -140,47 +147,24 @@ class AlertsViewModel @Inject constructor(
     /** Every schedule of the rule [verify] is on changes with it. */
     fun onVerify(verify: AiVerify) = _state.update { it.withVerify(verify) }
 
-    /** Write the edited alerts into the configs and send them to the server. */
+    fun onAddSchedule(key: String) = _state.update { it.withAddedSchedule(key, System.currentTimeMillis()) }
+
+    fun onRemoveSchedule(key: String) = _state.update { it.withoutSchedule(key) }
+
+    /** Send the parts of the config that were edited to the server. */
     fun save() {
         val s = _state.value
         val config = s.config ?: return
         if (s.saving || !s.dirty) return
-        var cameras = config.cameras
-        var faceRules = config.faceRules
-        var cameraOffline = config.cameraOffline
-        var camerasChanged = false
-        var faceRulesChanged = false
-        var cameraOfflineChanged = false
-        for (target in s.targets.filter { it.key in s.edited }) {
-            when (target.source) {
-                AlertSource.CAMERAS -> {
-                    cameras = withAlert(cameras, target)
-                    camerasChanged = true
-                }
-                AlertSource.FACE_RULES -> {
-                    faceRules = withAlert(faceRules, target)
-                    faceRulesChanged = true
-                }
-                AlertSource.CAMERA_OFFLINE -> {
-                    cameraOffline = cameraOffline?.let { withOfflineAlert(it, target) }
-                    cameraOfflineChanged = true
-                }
-            }
-        }
-        for (verify in s.targets.mapNotNull { it.verify }.distinct().filter { it.path in s.verifyEdited }) {
-            cameras = withAiVerify(cameras, verify)
-            camerasChanged = true
-        }
         _state.update { it.copy(saving = true, message = null) }
         viewModelScope.launch {
             repository.saveAlertConfig(
-                cameras.takeIf { camerasChanged },
-                faceRules.takeIf { faceRulesChanged },
-                cameraOffline?.takeIf { cameraOfflineChanged },
+                config.cameras.takeIf { AlertSource.CAMERAS in s.changed },
+                config.faceRules.takeIf { AlertSource.FACE_RULES in s.changed },
+                config.cameraOffline?.takeIf { AlertSource.CAMERA_OFFLINE in s.changed },
             )
                 .onSuccess {
-                    val saved = config.copy(cameras = cameras, faceRules = faceRules, cameraOffline = cameraOffline)
-                    _state.update { it.copy(saving = false, config = saved, edited = emptySet(), verifyEdited = emptySet(), message = "Alerts saved.") }
+                    _state.update { it.copy(saving = false, stored = config, message = "Alerts saved.") }
                 }
                 .onFailure { error ->
                     _state.update { it.copy(saving = false, message = serverErrorDetail(error) ?: "Couldn't save the alerts.") }
