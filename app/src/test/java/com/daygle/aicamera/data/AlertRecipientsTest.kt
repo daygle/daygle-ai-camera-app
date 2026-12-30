@@ -496,4 +496,36 @@ class AlertRecipientsTest {
         fun settings(enabled: Boolean, loaded: Boolean) = JsonObject(mapOf("enabled" to JsonPrimitive(enabled), "model_loaded" to JsonPrimitive(loaded)))
         assertEquals(listOf(true, false, false), listOf(true to true, true to false, false to true).map { (on, model) -> canRecognize(settings(on, model)) })
     }
+
+    @Test
+    fun listeningTimesAreSavedForSoundsAlone() {
+        val none = JsonArray(emptyList())
+        val before = alertTargets(timed, none)
+        assertEquals(listOf(false, false, false, false, true), before.map { it.isSound })
+        fun sound(root: JsonArray) = root[0].jsonObject["detection"]!!.jsonObject["sound"]!!.jsonObject["rules"]!!.jsonArray[0].jsonObject
+        val night = withAlert(timed, before.last().withListening("22:00" to "06:30"))
+        assertEquals(listOf("22:00", "06:30"), listOf("active_start", "active_end").map { (sound(night)[it] as JsonPrimitive).content })
+        assertEquals("22:00" to "06:30", alertTargets(night, none).last().detected)
+        // Nothing else of the sound, nor any other alert, changes.
+        assertEquals(before.dropLast(1), alertTargets(night, none).dropLast(1))
+        assertEquals(before.last(), alertTargets(night, none).last().copy(detected = before.last().detected))
+        // Equal times are any time.
+        assertNull(before.last().withListening("08:00" to "08:00").detected)
+        assertNull(alertTargets(withAlert(timed, before.last().withListening(null)), none).last().detected)
+        // An object's times are set with its zone, so saving its alert leaves them as they were.
+        val person = withAlert(timed, before.first().withChannel(RecipientChannel.PUSH, true))[0].jsonObject["detection"]!!.jsonObject["zones"]!!
+            .jsonArray[0].jsonObject["object_rules"]!!.jsonArray[0].jsonObject
+        assertEquals(JsonPrimitive("20:00"), person["active_start"])
+        // Not carried onto the schedule either.
+        assertFalse("active_start" in person["alert_schedules"]!!.jsonArray[0].jsonObject)
+    }
+
+    @Test
+    fun listeningTimesSetBackLeaveNothingToSave() {
+        val state = AlertsUiState(stored = AlertConfig(users, timed, faceRules))
+        val key = state.targets.single { it.isSound }.key
+        val changed = state.withTarget(key) { it.withListening(null) }
+        assertEquals(setOf(AlertSource.CAMERAS), changed.changed)
+        assertFalse(changed.withTarget(key) { it.withListening("08:00" to "09:00") }.dirty)
+    }
 }

@@ -55,7 +55,7 @@ data class AlertTarget(
     val inactive: Boolean = false,
     /** When it is sent, or null for whenever it goes off. */
     val window: Pair<String, String>? = null,
-    /** When it can go off at all, or null for always. Set with what is detected, not here. */
+    /** When it can go off at all, or null for always. Only set here for a sound; for others it is set with what is detected. */
     val detected: Pair<String, String>? = null,
     /** How many seconds before it can go off again. Null for alerts that have none. */
     val cooldown: Double? = null,
@@ -71,8 +71,14 @@ data class AlertTarget(
     /** Whether the server lets it have times. */
     val timed: Boolean get() = source == AlertSource.CAMERAS
 
+    /** A sound, listened for by the camera as a whole and not in one of its zones. */
+    val isSound: Boolean get() = "sound" in path
+
     /** The server takes equal times as none. */
     fun withWindow(times: Pair<String, String>?): AlertTarget = copy(window = times?.takeIf { it.first != it.second })
+
+    /** Set when a sound is listened for. As [withWindow], equal times are none. */
+    fun withListening(times: Pair<String, String>?): AlertTarget = copy(detected = times?.takeIf { it.first != it.second })
 
     val lastSchedule: Boolean get() = schedules > 0 && path.last() == schedules - 1
 
@@ -451,6 +457,10 @@ internal fun withAlert(root: JsonArray, target: AlertTarget): JsonArray {
             if (target.timed) {
                 put("notify_start", JsonPrimitive(target.window?.first))
                 put("notify_end", JsonPrimitive(target.window?.second))
+            }
+            if (target.isSound) {
+                put("active_start", JsonPrimitive(target.detected?.first))
+                put("active_end", JsonPrimitive(target.detected?.second))
             }
             target.cooldown?.let { put("cooldown_seconds", if (it % 1.0 == 0.0) JsonPrimitive(it.toLong()) else JsonPrimitive(it)) }
         },
