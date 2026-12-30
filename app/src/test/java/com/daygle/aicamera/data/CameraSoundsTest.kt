@@ -52,6 +52,18 @@ class CameraSoundsTest {
     }
 
     @Test
+    fun `the check interval is kept as precise as the server stores it`() {
+        assertEquals(0.25, base.interval)
+        assertEquals(0.123, base.withInterval(0.12345).interval)
+        assertEquals(base, base.withInterval(0.25))
+        val theirs = base.withRule(dog.withConfidence(0.6))
+        assertEquals(theirs.withInterval(0.5), mergeSounds(base, base.withInterval(0.5), theirs))
+        assertNull(mergeSounds(base, base.withInterval(0.5), base.withInterval(0.1)))
+        assertFalse(soundsSaved(base.withInterval(0.5), base))
+        assertNull(CameraSounds(JsonObject(emptyMap())).interval)
+    }
+
+    @Test
     fun `what was changed elsewhere is kept`() {
         // An alert someone set up for the same sound, and another sound.
         val theirs = base.withRule(dog.with("active_start", "09:00")).withRule(bell.withEnabled(true))

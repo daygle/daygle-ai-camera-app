@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlin.math.round
 
 /*
  * Which sounds a camera listens for. The server replaces all of a camera's
@@ -48,14 +49,25 @@ data class SoundRule(val json: JsonObject) {
     }
 }
 
+private const val INTERVAL = "detection_interval_seconds"
+
 /** A camera's `detection.sound`. */
 data class CameraSounds(val json: JsonObject) {
     /** Whether the camera is listened to at all. */
     val enabled: Boolean get() = json.flag("enabled", false)
 
+    /** Seconds between two checks for sounds. Null when the server doesn't let it be set. */
+    val interval: Double? get() = (json[INTERVAL] as? JsonPrimitive)?.doubleOrNull
+
     val rules: List<SoundRule> get() = json.arrayAt("rules").mapNotNull { (it as? JsonObject)?.let(::SoundRule) }
 
     fun rule(sound: String): SoundRule? = rules.firstOrNull { it.sound == sound }
+
+    /** As precise as the server stores it. Entering the stored number again changes nothing. */
+    fun withInterval(seconds: Double): CameraSounds {
+        val rounded = round(seconds * 1000) / 1000
+        return if (rounded == interval) this else CameraSounds(json.with(INTERVAL, JsonPrimitive(rounded)))
+    }
 
     fun withEnabled(enabled: Boolean) = CameraSounds(json.with("enabled", JsonPrimitive(enabled)))
 
@@ -127,7 +139,8 @@ private fun merge(was: JsonObject, mine: JsonObject, now: JsonObject, except: St
 
 /** Whether [server] has everything that this screen changes as [sent]. */
 internal fun soundsSaved(sent: CameraSounds, server: CameraSounds): Boolean {
-    fun shown(sounds: CameraSounds) = sounds.enabled to sounds.rules.map { listOf(it.sound, it.enabled, it.records, it.confidence) }.toSet()
+    fun shown(sounds: CameraSounds) =
+        Triple(sounds.enabled, sounds.interval, sounds.rules.map { listOf(it.sound, it.enabled, it.records, it.confidence) }.toSet())
     return shown(sent) == shown(server)
 }
 

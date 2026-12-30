@@ -37,6 +37,7 @@ import com.daygle.aicamera.data.SoundRule
 import com.daygle.aicamera.data.model.SoundClass
 import com.daygle.aicamera.data.model.SoundStatus
 import com.daygle.aicamera.ui.PollWhile
+import com.daygle.aicamera.ui.components.SettingsCard
 import com.daygle.aicamera.ui.components.SettingsDivider
 import com.daygle.aicamera.ui.components.SettingsRow
 import com.daygle.aicamera.ui.components.SettingsSection
@@ -49,6 +50,7 @@ import com.daygle.aicamera.ui.settings.ValueDialog
 import com.daygle.aicamera.ui.settings.plainNumber
 import com.daygle.aicamera.ui.zones.ConfirmDialog
 import com.daygle.aicamera.ui.zones.Note
+import kotlinx.serialization.json.JsonPrimitive
 
 /** The server raises anything lower to 0.1. */
 private val CONFIDENCE = SettingField(
@@ -56,13 +58,20 @@ private val CONFIDENCE = SettingField(
     help = "Allowed: 0.1 to 1. Less certain sounds are ignored on this camera.",
 )
 
+private val INTERVAL = SettingField(
+    "detection_interval_seconds", "Check Interval", FieldKind.DECIMAL, 0.1, 0.5, unit = "seconds",
+    help = "Allowed: 0.1 to 0.5. How often the server checks for sounds. Every check covers a full second, so short " +
+        "sounds are never cut short. A longer interval uses less of the server's CPU.",
+)
+
 /**
- * Admins only: which sounds each camera listens for, how sure the server must
- * be of them, and whether they are recorded.
+ * Admins only: which sounds each camera listens for, how often it is checked
+ * for them, how sure the server must be of them, and whether they are recorded.
  */
 @Composable
 fun CameraSoundsScreen(
     onBack: () -> Unit,
+    onOpenColors: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CameraSoundsViewModel = hiltViewModel(),
 ) {
@@ -92,7 +101,7 @@ fun CameraSoundsScreen(
     // Each page keeps its own scroll position.
     key(editor?.camera?.id) {
         if (editor == null) {
-            CameraList(state, onBack, viewModel::openCamera, viewModel::load, modifier)
+            CameraList(state, onBack, viewModel::openCamera, onOpenColors, viewModel::load, modifier)
         } else {
             SettingsSubScaffold(
                 title = editor.camera.name,
@@ -175,6 +184,7 @@ private fun CameraList(
     state: CameraSoundsUiState,
     onBack: () -> Unit,
     onOpen: (ListeningCamera) -> Unit,
+    onOpenColors: () -> Unit,
     onReload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -210,6 +220,9 @@ private fun CameraList(
                 SettingsRow(title = camera.name, subtitle = soundsNote(camera.sounds, state.classes), onClick = { onOpen(camera) })
             }
         }
+        SettingsCard {
+            SettingsRow(title = "Sound Colours", subtitle = "How each sound is shown on the server's web pages", onClick = onOpenColors)
+        }
     }
 }
 
@@ -225,6 +238,10 @@ private fun CameraPage(editor: SoundsEditor, state: CameraSoundsUiState, onEdit:
             enabled = enabled,
             onCheckedChange = { on -> onEdit { it.copy(sounds = it.sounds.withEnabled(on)) } },
         )
+        sounds.interval?.let { interval ->
+            SettingsDivider()
+            NumberRow(INTERVAL, interval, enabled) { seconds -> onEdit { it.copy(sounds = it.sounds.withInterval(seconds)) } }
+        }
     }
     SettingsSection(title = "Sounds", icon = Icons.Filled.GraphicEq) {
         state.classes.forEachIndexed { index, sound ->
@@ -253,18 +270,8 @@ private fun CameraPage(editor: SoundsEditor, state: CameraSoundsUiState, onEdit:
 /** How one sound is listened for. */
 @Composable
 private fun SoundSection(sound: SoundClass, rule: SoundRule, enabled: Boolean, onEdit: ((SoundRule) -> SoundRule) -> Unit) {
-    val confidence = plainNumber((rule.confidence ?: sound.threshold).toString())
-    var editing by remember { mutableStateOf(false) }
-    if (editing) {
-        ValueDialog(
-            field = CONFIDENCE,
-            current = confidence,
-            onSet = { text -> onEdit { it.withConfidence(text.toDouble()) } },
-            onDismiss = { editing = false },
-        )
-    }
     SettingsSection(title = sound.displayName, icon = Icons.Filled.GraphicEq) {
-        SettingsRow(title = CONFIDENCE.label, value = confidence, enabled = enabled, onClick = { editing = true })
+        NumberRow(CONFIDENCE, rule.confidence ?: sound.threshold, enabled) { confidence -> onEdit { it.withConfidence(confidence) } }
         SettingsDivider()
         SettingsSwitchRow(
             title = "Record",
@@ -274,4 +281,18 @@ private fun SoundSection(sound: SoundClass, rule: SoundRule, enabled: Boolean, o
             onCheckedChange = { on -> onEdit { it.withRecords(on) } },
         )
     }
+}
+
+@Composable
+private fun NumberRow(field: SettingField, value: Double, enabled: Boolean, onSet: (Double) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        ValueDialog(
+            field = field,
+            current = plainNumber(value.toString()),
+            onSet = { onSet(it.toDouble()) },
+            onDismiss = { editing = false },
+        )
+    }
+    SettingsRow(title = field.label, value = field.summary(JsonPrimitive(value)), enabled = enabled, onClick = { editing = true })
 }
