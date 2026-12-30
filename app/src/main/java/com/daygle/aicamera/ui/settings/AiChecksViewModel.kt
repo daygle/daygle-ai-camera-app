@@ -25,6 +25,10 @@ data class AiChecksUiState(
     val statsError: String? = null,
     /** Null until known, and when the server has none. */
     val ollama: OllamaStatus? = null,
+    val startingPull: Boolean = false,
+    val pullError: String? = null,
+    /** Whether a download ran while this page was open, so its end is news. */
+    val pulled: Boolean = false,
     val testing: Boolean = false,
     val test: AiTestResult? = null,
     val testError: String? = null,
@@ -38,6 +42,8 @@ data class AiChecksUiState(
     val purged: String? = null,
 )
 
+private fun AiChecksUiState.withOllama(status: OllamaStatus) = copy(ollama = status, pulled = pulled || status.pull.running)
+
 /** What the vision model is doing, and the jobs an administrator can give it. Its settings are in [ServerSettingsViewModel]. */
 @HiltViewModel
 class AiChecksViewModel @Inject constructor(
@@ -49,8 +55,22 @@ class AiChecksViewModel @Inject constructor(
     fun loadModel() {
         loadStats()
         viewModelScope.launch { refreshPast() }
+        viewModelScope.launch { refreshOllama() }
+    }
+
+    /** A failed look is left for the next one. */
+    suspend fun refreshOllama() {
+        repository.ollamaStatus().onSuccess { ollama -> _state.update { it.withOllama(ollama) } }
+    }
+
+    fun pullModel(name: String) {
+        if (_state.value.startingPull || _state.value.ollama?.pull?.running == true) return
+        _state.update { it.copy(startingPull = true, pullError = null, pulled = false) }
         viewModelScope.launch {
-            repository.ollamaStatus().onSuccess { ollama -> _state.update { it.copy(ollama = ollama) } }
+            repository.pullOllamaModel(name)
+                // A small one can be done already.
+                .onSuccess { ollama -> _state.update { it.withOllama(ollama).copy(startingPull = false, pulled = true) } }
+                .onFailure { cause -> _state.update { it.copy(startingPull = false, pullError = cause.reason()) } }
         }
     }
 

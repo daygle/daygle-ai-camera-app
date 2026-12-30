@@ -42,16 +42,16 @@ fun LifecycleResumeEffect(onPause: () -> Unit, onResume: () -> Unit) {
     }
 }
 
-/** Calls [poll] every few seconds while [active] and the screen is in front. */
+/** Calls [poll] every [everyMs] while [active] and the screen is in front. */
 @Composable
-fun PollWhile(active: Boolean, poll: suspend () -> Unit) {
+fun PollWhile(active: Boolean, everyMs: Long = POLL_MS, poll: suspend () -> Unit) {
     val currentPoll by rememberUpdatedState(poll)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(active, lifecycle) {
         if (active) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
-                    delay(POLL_MS)
+                    delay(everyMs)
                     currentPoll()
                 }
             }

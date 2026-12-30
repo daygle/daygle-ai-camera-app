@@ -2,6 +2,7 @@ package com.daygle.aicamera.data.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonPrimitive
 
 /** One entry of `GET /api/settings/ai/models`: an installed model file, or one that could be downloaded. */
 @Serializable
@@ -13,11 +14,22 @@ data class AiModel(
     val installed: Boolean = false,
     /** `object` or `face`. */
     val family: String = "object",
+    /** The model, whatever size it was made for, e.g. `yolo11n`. */
+    val id: String = "",
+    /** The size it was made for, `640` or `640x384`; null when it is not installed. */
+    @SerialName("export_size") val size: JsonPrimitive? = null,
+    val description: String = "",
+    @SerialName("approx_mb") val approxMb: Double? = null,
+    val recommended: Boolean = false,
     /** The width the model was made for; null when it is not installed. */
     @SerialName("exported_imgsz") val width: Int? = null,
     /** Null when the server could not read the file. */
     @SerialName("export_info") val exportInfo: AiModelExport? = null,
 )
+
+/** The [size] is `640`, or `640x384` for a widescreen one. */
+@Serializable
+data class ModelDownloadRequest(val model: String, @SerialName("imgsz") val size: String)
 
 /** How a model file was made. */
 @Serializable

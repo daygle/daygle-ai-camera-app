@@ -24,7 +24,7 @@ import kotlinx.serialization.json.JsonPrimitive
 @Composable
 internal fun BackupStatusSection(state: ServerSettingsUiState, onRun: () -> Unit, onPoll: suspend () -> Unit) {
     val status = state.backupStatus
-    PollWhile(status.running, onPoll)
+    PollWhile(status.running, poll = onPoll)
     SettingsSection(title = "Status", icon = Icons.Filled.Info) {
         if (status.failed) {
             SettingsRow(

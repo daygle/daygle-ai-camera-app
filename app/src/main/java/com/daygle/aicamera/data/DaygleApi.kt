@@ -25,6 +25,8 @@ import com.daygle.aicamera.data.model.FalsePositiveStats
 import com.daygle.aicamera.data.model.IgnoreAreaRequest
 import com.daygle.aicamera.data.model.LabelGroups
 import com.daygle.aicamera.data.model.LibraryFacets
+import com.daygle.aicamera.data.model.ModelDownloadRequest
+import com.daygle.aicamera.data.model.OllamaPullRequest
 import com.daygle.aicamera.data.model.OllamaStatus
 import com.daygle.aicamera.data.model.OverlayBoxColors
 import com.daygle.aicamera.data.model.Page
@@ -354,6 +356,22 @@ interface DaygleApi {
     /** Admin only. */
     @GET("api/settings/ollama")
     suspend fun ollamaStatus(): OllamaStatus
+
+    /** Admin only. Has the built-in model server download a model in the background. */
+    @POST("api/settings/ollama/models/pull")
+    suspend fun pullOllamaModel(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: OllamaPullRequest,
+    ): OllamaStatus
+
+    /** Admin only. Answers once the detection model is installed, which can take many minutes. */
+    @POST("api/settings/ai/download-model")
+    suspend fun downloadAiModel(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: ModelDownloadRequest,
+    ): JsonObject
 
     @PUT("api/settings/{section}")
     suspend fun saveExtendedServerSettings(

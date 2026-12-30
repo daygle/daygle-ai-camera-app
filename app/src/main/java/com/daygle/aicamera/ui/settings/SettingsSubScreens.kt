@@ -243,7 +243,7 @@ fun AboutScreen(
 
 /**
  * A single-choice dialog with radio options, shared by the settings sub-screens.
- * [unavailable] options can't be picked, and say why.
+ * [unavailable] options can't be picked, and say why. [notes] say more about the others.
  */
 @Composable
 internal fun <T> SelectionDialog(
@@ -253,6 +253,7 @@ internal fun <T> SelectionDialog(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
     unavailable: Map<T, String> = emptyMap(),
+    notes: Map<T, String> = emptyMap(),
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -275,7 +276,7 @@ internal fun <T> SelectionDialog(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(label, style = MaterialTheme.typography.bodyLarge)
-                            reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            (reason ?: notes[key])?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         }
                     }
                 }
