@@ -149,6 +149,14 @@ internal fun widescreenSize(modelPath: String): String? {
     return if (width.toInt() == height.toInt()) null else "$width×$height"
 }
 
+/** Which installed models an AI setting chooses from. Null when it does not choose one. */
+internal fun modelFamily(group: ServerSettingsGroup, field: SettingField): String? = when {
+    group != AI -> null
+    field.key == "model_path" -> "object"
+    field.key == "face_model_path" -> "face"
+    else -> null
+}
+
 internal data class FieldSection(val title: String, val icon: ImageVector, val fields: List<SettingField>)
 
 internal val ServerSettingsGroup.label: String get() = when (this) {
@@ -195,7 +203,7 @@ internal val ServerSettingsGroup.warning: String? get() = when (this) {
     STORAGE -> "Changing server paths may restart capture and does not move existing media."
     AUTH -> "Restrict trusted proxies to infrastructure you control. Login changes can affect access."
     TUNNEL -> "Changing tunnel or loopback settings may interrupt access. Keep another way to reach the server."
-    AI -> "Saving reloads the detector. Select an installed model path; use the web dashboard to download models."
+    AI -> "Saving reloads the detector. Download new models in the web dashboard."
     FACE_RECOGNITION -> "Changing the embedding model may require re-enrolling people."
     else -> null
 }
@@ -289,7 +297,7 @@ internal val ServerSettingsGroup.sections: List<FieldSection> get() = when (this
     AI -> listOf(
         FieldSection("Primary Detector", Icons.Filled.Psychology, listOf(
             bool("enabled", "Enable AI Detection"),
-            text("model_path", "Installed ONNX Model Path"),
+            text("model_path", "Detection Model"),
             text("labels_path", "Labels File"),
             integer("input_size", "Input Size", 32, 2048, unit = "pixels"),
             decimal("confidence", "Minimum Confidence", 0.0, 1.0),
@@ -308,7 +316,7 @@ internal val ServerSettingsGroup.sections: List<FieldSection> get() = when (this
         )),
         FieldSection("Face Detector", Icons.Filled.Face, listOf(
             bool("face_enabled", "Enable Secondary Face Detector"),
-            text("face_model_path", "Installed Face Model Path", true),
+            text("face_model_path", "Face Model", true),
             text("face_labels_path", "Face Labels File"),
             integer("face_keypoint_count", "Face Keypoints", 0, 32),
             decimal("face_confidence", "Face Confidence", 0.0, 1.0),

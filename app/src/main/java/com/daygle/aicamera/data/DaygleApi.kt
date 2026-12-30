@@ -2,6 +2,7 @@ package com.daygle.aicamera.data
 
 import com.daygle.aicamera.data.model.ActivityStats
 import com.daygle.aicamera.data.model.AiInsightsResponse
+import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthMe
@@ -20,7 +21,6 @@ import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.ProfiledCamera
 import com.daygle.aicamera.data.model.ProfiledCamerasResponse
 import com.daygle.aicamera.data.model.PushSettings
-import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.PushTestResponse
 import com.daygle.aicamera.data.model.Recording
@@ -29,6 +29,7 @@ import com.daygle.aicamera.data.model.RecordingSavedResponse
 import com.daygle.aicamera.data.model.RemoveIgnoreAreaRequest
 import com.daygle.aicamera.data.model.ServerResources
 import com.daygle.aicamera.data.model.StorageStatus
+import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.SystemSettings
 import com.daygle.aicamera.data.model.TimelineResponse
 import kotlinx.serialization.json.JsonObject
@@ -285,6 +286,10 @@ interface DaygleApi {
     /** Current server configuration, including the recording/live/system groups. */
     @GET("api/settings/system")
     suspend fun editableServerSettings(): JsonObject
+
+    /** Admin only. The AI models the server knows, installed or not. */
+    @GET("api/settings/ai/models")
+    suspend fun aiModels(): List<AiModel>
 
     /** Settings sections outside the combined system response. Paths are selected by ServerSettingsGroup. */
     @GET("api/settings/{section}")

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daygle.aicamera.data.ServerSettingsGroup
+import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.ui.components.SettingsCard
 import com.daygle.aicamera.ui.components.SettingsCategoryRow
 import com.daygle.aicamera.ui.components.SettingsDivider
@@ -108,6 +109,7 @@ fun ServerSettingsScreen(
                 state = state,
                 onBack = back,
                 onChange = { field, value -> viewModel.setDraft(selected, field.key, value) },
+                onChooseModel = { field, model -> viewModel.chooseModel(field.key, model) },
                 onSave = { if (selected.warning != null) confirmation = "save" else viewModel.save(selected) },
                 onDiscard = { viewModel.discard(selected) },
                 modifier = modifier,
@@ -207,6 +209,7 @@ internal fun ServerSettingsGroupPage(
     state: ServerSettingsUiState,
     onBack: () -> Unit,
     onChange: (SettingField, JsonPrimitive) -> Unit,
+    onChooseModel: (SettingField, AiModel) -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
@@ -249,7 +252,10 @@ internal fun ServerSettingsGroupPage(
                     } else {
                         null
                     }
-                    if (widescreen != null) {
+                    val models = modelFamily(group, field)?.let { family -> state.installedModels.filter { it.family == family } }
+                    if (!models.isNullOrEmpty()) {
+                        ModelRow(field, data[field.key], models, !saving, { onChooseModel(field, it) }) { onChange(field, it) }
+                    } else if (widescreen != null) {
                         SettingsRow(title = field.label, subtitle = "Set by the widescreen model.", value = "$widescreen ${field.unit}")
                     } else {
                         SettingFieldRow(field, data[field.key], !saving) { onChange(field, it) }
@@ -351,6 +357,47 @@ internal fun statusRows(group: ServerSettingsGroup, data: JsonObject): List<Pair
         }
         else -> emptyList()
     }
+}
+
+/** A model setting as a row: the installed ones to choose from, or any other file by its path. */
+@Composable
+private fun ModelRow(
+    field: SettingField,
+    value: JsonElement?,
+    models: List<AiModel>,
+    enabled: Boolean,
+    onChoose: (AiModel) -> Unit,
+    onEnterPath: (JsonPrimitive) -> Unit,
+) {
+    var choosing by remember { mutableStateOf(false) }
+    var entering by remember { mutableStateOf(false) }
+    val path = field.display(value)
+    val current = models.firstOrNull { it.path == path }
+    if (choosing) {
+        SelectionDialog(
+            title = field.label,
+            options = buildList<Pair<String?, String>> {
+                models.forEach { add(it.path to it.label) }
+                if (current == null && path.isNotBlank()) add(path to path)
+                add(null to "Enter a Path…")
+            },
+            selectedKey = path,
+            onSelect = { chosen ->
+                if (chosen == null) entering = true else models.firstOrNull { it.path == chosen }?.let(onChoose)
+            },
+            onDismiss = { choosing = false },
+        )
+    }
+    if (entering) {
+        ValueDialog(field, path, { onEnterPath(JsonPrimitive(it)) }, { entering = false })
+    }
+    SettingsRow(
+        title = field.label,
+        subtitle = path.takeIf { current != null },
+        value = current?.label ?: field.summary(value),
+        enabled = enabled,
+        onClick = { choosing = true },
+    )
 }
 
 /** A setting as a row: a switch, or its value with a dialog to change it. */

@@ -3,6 +3,7 @@ package com.daygle.aicamera.data
 import android.util.Log
 import com.daygle.aicamera.data.model.ActivityStats
 import com.daygle.aicamera.data.model.AiInsightsResponse
+import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthUser
 import com.daygle.aicamera.data.model.Camera
@@ -20,13 +21,13 @@ import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.ProfiledCamera
 import com.daygle.aicamera.data.model.PushSettings
-import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.RecordingSavedRequest
 import com.daygle.aicamera.data.model.RemoveIgnoreAreaRequest
 import com.daygle.aicamera.data.model.ServerResources
 import com.daygle.aicamera.data.model.StorageStatus
+import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.SystemSettings
 import com.daygle.aicamera.data.model.TimelineResponse
 import kotlinx.coroutines.CancellationException
@@ -428,6 +429,10 @@ class CameraRepository(
         require(group.separateRead)
         session.api.extendedServerSettings(group.route)
     }
+
+    /** Admin only: the AI models installed on the server. */
+    suspend fun installedAiModels(): Result<List<AiModel>> =
+        suspendRunCatching { session.api.aiModels().filter { it.installed } }
 
     /** Return the response so detector reload failures are not mistaken for a successful activation. */
     suspend fun updateServerSettings(group: ServerSettingsGroup, values: JsonObject): Result<JsonObject> = withCsrf { csrf, origin ->

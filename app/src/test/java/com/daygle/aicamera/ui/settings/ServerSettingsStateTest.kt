@@ -2,6 +2,8 @@ package com.daygle.aicamera.ui.settings
 
 import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.data.ServerSettingsGroup.*
+import com.daygle.aicamera.data.SessionManager
+import com.daygle.aicamera.data.model.AiModel
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -262,5 +264,36 @@ class ServerSettingsStateTest {
         val after = JsonObject(mapOf(AI.section to ai("model_path" to "models/own.onnx", "model_loaded" to true, "model_name" to null, "model_input_size" to "512×512")))
         val saved = state.saved(AI, state, payload, after)
         assertEquals(listOf("Model" to "Loaded", "Resolution" to "512×512"), statusRows(AI, saved.baseline(AI)))
+    }
+
+    private val wide = AiModel("YOLO11n · Nano · 832×480", "models/yolo11n-832x480.onnx", installed = true, width = 832)
+
+    @Test
+    fun readsTheInstalledModels() {
+        val models = SessionManager.json.decodeFromString<List<AiModel>>(
+            """
+            [{"id": "yolo11n", "label": "YOLO11n · Nano", "path": "models/yolo11n.onnx", "installed": false, "family": "object",
+              "exported_imgsz": null, "size_bytes": null},
+             {"id": "yolo11n", "label": "YOLO11n · Nano · 832×480", "path": "models/yolo11n-832x480.onnx", "installed": true,
+              "family": "object", "exported_imgsz": 832, "export_size": "832x480", "export_info": {"flexible_input": true}}]
+            """,
+        )
+        assertEquals(listOf(wide), models.filter { it.installed })
+    }
+
+    @Test
+    fun choosingAModelSetsItsInputSizeAndChoosingTheStoredOneUndoesBoth() {
+        val stored = ai("model_path" to "models/yolo11n-640.onnx", "input_size" to 512, "face_model_path" to "")
+        val state = ServerSettingsUiState(server = JsonObject(mapOf(AI.section to stored)))
+        val chosen = state.choosing("model_path", wide)
+        assertEquals(
+            JsonObject(mapOf("model_path" to JsonPrimitive(wide.path), "input_size" to JsonPrimitive(832L))),
+            chosen.payload(AI),
+        )
+        val back = chosen.choosing("model_path", AiModel("YOLO11n · Nano · 640×640", "models/yolo11n-640.onnx", installed = true, width = 640))
+        assertFalse(back.dirty(AI))
+        // The input size is the object detector's; a face model leaves it alone.
+        val face = AiModel("YOLO11n · Face · 640×640", "models/yolov11n-face-640.onnx", installed = true, family = "face", width = 640)
+        assertEquals(setOf("face_model_path"), state.choosing("face_model_path", face).payload(AI).keys)
     }
 }
