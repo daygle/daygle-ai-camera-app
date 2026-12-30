@@ -64,6 +64,20 @@ class InstalledModelsTest {
     }
 
     @Test
+    fun anUpdateThatLostItsConnectionCanBeStartedAgain() {
+        val old = model("yolo11n", "640", "8.3.0")
+        val state = ServerSettingsUiState(
+            loading = false, latestModels = mapOf("yolo11n" to "8.4.1"),
+            modelDownload = ModelDownload(old, "640", DownloadStep.LOST, updating = true),
+        )
+        assertFalse(state.modelsBusy)
+        assertTrue(state.hasUpdate(old))
+        assertTrue(state.keepReason(old).orEmpty().contains("still be updating"))
+        assertNull(state.keepReason(model("yolo11s", "640", null)))
+        assertNull(state.copy(modelDownload = state.modelDownload?.copy(step = DownloadStep.FAILED)).keepReason(old))
+    }
+
+    @Test
     fun keepsTheVisionModelInUseAndTheOneAboutToBe() {
         val ollama = OllamaStatus("http://127.0.0.1:11434/v1", models = emptyList())
         fun state(url: String) = ServerSettingsUiState(server = JsonObject(mapOf(

@@ -64,7 +64,10 @@ internal fun checkNote(models: List<OllamaModel>): String {
 internal fun ServerSettingsUiState.keepReason(model: AiModel): String? {
     val (key, setting) = if (model.family == "face") "face_model_path" to "Face Model" else "model_path" to "Detection Model"
     fun chosen(values: Map<String, *>) = (values[key] as? JsonPrimitive)?.content == model.path
+    val lost = modelDownload?.takeIf { it.updating && it.step == DownloadStep.LOST }
     return when {
+        // An update that is still running would bring it back. One that isn't can be started again.
+        lost?.model?.path == model.path -> "The server may still be updating it. To delete it, wait for that or update it again first."
         !model.canDelete && model.family == "face" -> "It is in use. To delete it, choose another Face Model or turn the face detector off, and save."
         !model.canDelete -> "It is in use. To delete it, choose another Detection Model and save."
         // Saving would then point at a model that is gone.
@@ -126,7 +129,7 @@ internal fun InstalledModelsSection(state: ServerSettingsUiState, viewModel: Ser
                     "It can be downloaded again later.",
                     "The Face Model setting is cleared.".takeIf { model.family == "face" && model.active },
                 ).joinToString(" "),
-                enabled = !state.modelsBusy && own?.step != DownloadStep.LOST,
+                enabled = !state.modelsBusy,
                 onUpdate = { viewModel.updateModel(model) }.takeIf { update && model.size != null },
                 onDelete = { viewModel.deleteModel(model) },
             )
