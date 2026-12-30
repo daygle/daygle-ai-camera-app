@@ -301,7 +301,7 @@ internal fun withRecipients(
 
 /** The [cameras] config with AI Verify as [verify] has it. */
 internal fun withAiVerify(cameras: JsonArray, verify: AiVerify): JsonArray =
-    withValues(cameras, verify.path, mapOf("ai_verify" to JsonPrimitive(verify.on)))
+    withValues(cameras, verify.path, mapOf("ai_verify" to JsonPrimitive(verify.on), "ai_verify_skip_above" to JsonPrimitive(verify.skipAbove)))
 
 /** [root] with [values] set on the object at [path]. */
 private fun withValues(root: JsonArray, path: List<Any>, values: Map<String, JsonElement>): JsonArray {

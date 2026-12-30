@@ -2,6 +2,7 @@ package com.daygle.aicamera.data
 
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.ui.alerts.AlertsUiState
+import com.daygle.aicamera.ui.alerts.skipAboveValue
 import com.daygle.aicamera.ui.alerts.verifyNote
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -201,21 +202,24 @@ class AlertRecipientsTest {
             config = AlertConfig(users, verifiable, JsonArray(emptyList())),
             targets = alertTargets(verifiable, JsonArray(emptyList())),
         )
-        val path = loaded.targets[0].verify!!.path
-        val on = loaded.withVerify(path, true)
+        val person = loaded.targets[0].verify!!
+        val on = loaded.withVerify(person.copy(on = true))
         assertEquals(listOf(true, true, true, null), on.targets.map { it.verify?.on })
         assertTrue(on.dirty)
-        assertFalse(on.withVerify(path, false).dirty)
-        val car = loaded.targets[2].verify!!.path
+        assertFalse(on.withVerify(person).dirty)
+        val car = loaded.targets[2].verify!!
         assertNull(loaded.verifyWarning)
         assertTrue(loaded.copy(modelError = "timed out").verifyWarning!!.contains("timed out"))
-        assertNull(loaded.copy(modelError = "timed out").withVerify(car, false).verifyWarning)
+        assertNull(loaded.copy(modelError = "timed out").withVerify(car.copy(on = false)).verifyWarning)
     }
 
     @Test
-    fun saysWhenAiVerifyDoesNotCheckEveryAlert() {
-        val verify = AiVerify(emptyList(), on = true, skipAbove = 0.8, schedules = 2)
-        assertTrue(verifyNote(verify).endsWith("Not asked at 80% confidence or above. Applies to every schedule of this alert."))
-        assertFalse(verifyNote(verify.copy(on = false, schedules = 1)).contains("80%"))
+    fun skipAboveIsSavedAndSharedByEverySchedule() {
+        val person = alertTargets(verifiable, JsonArray(emptyList()))[0].verify!!
+        val updated = withAiVerify(verifiable, person.copy(on = true, skipAbove = 0.65))
+        assertEquals(listOf(0.65, 0.65, 1.0, null), alertTargets(updated, JsonArray(emptyList())).map { it.verify?.skipAbove })
+        assertEquals(listOf("0 · Checks No Alerts", "0.65", "1 · Checks Every Alert"), listOf(0.0, 0.65, 1.0).map(::skipAboveValue))
+        assertTrue(verifyNote(person).endsWith("Applies to every schedule of this alert."))
+        assertFalse(verifyNote(person.copy(schedules = 1)).contains("schedule"))
     }
 }

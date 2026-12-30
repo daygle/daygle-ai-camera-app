@@ -25,6 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -39,9 +42,13 @@ import com.daygle.aicamera.data.RecipientChannel
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.ui.components.RecipientPicker
 import com.daygle.aicamera.ui.components.SettingsDivider
+import com.daygle.aicamera.ui.components.SettingsRow
 import com.daygle.aicamera.ui.components.SettingsSection
 import com.daygle.aicamera.ui.components.SettingsSwitchRow
-import kotlin.math.roundToInt
+import com.daygle.aicamera.ui.settings.FieldKind
+import com.daygle.aicamera.ui.settings.SettingField
+import com.daygle.aicamera.ui.settings.ValueDialog
+import com.daygle.aicamera.ui.settings.plainNumber
 
 /**
  * Admins only: pick who each alert emails and pushes, with the same user
@@ -144,7 +151,7 @@ private fun AlertCard(
     target: AlertTarget,
     users: List<AppUser>,
     enabled: Boolean,
-    onVerify: (List<Any>, Boolean) -> Unit,
+    onVerify: (AiVerify) -> Unit,
     onRecipient: (RecipientChannel, String, Boolean) -> Unit,
 ) {
     // Camera offline is switched on in Server Settings, not per alert,
@@ -188,14 +195,49 @@ private fun AlertCard(
                 subtitle = verifyNote(verify),
                 checked = verify.on,
                 enabled = enabled,
-                onCheckedChange = { onVerify(verify.path, it) },
+                onCheckedChange = { onVerify(verify.copy(on = it)) },
             )
+            if (verify.on) {
+                SettingsDivider()
+                SkipAboveRow(verify, enabled, onVerify)
+            }
         }
     }
 }
 
+private val SKIP_ABOVE = SettingField(
+    "ai_verify_skip_above", "AI Verify Skip Above", FieldKind.DECIMAL, 0.0, 1.0,
+    help = "Allowed: 0 to 1. Alerts at or above this confidence are sent without asking the model. 1 checks every alert.",
+)
+
+/** From which confidence alerts are sent without asking the model. */
+@Composable
+private fun SkipAboveRow(verify: AiVerify, enabled: Boolean, onVerify: (AiVerify) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        ValueDialog(
+            field = SKIP_ABOVE,
+            current = plainNumber(verify.skipAbove.toString()),
+            onSet = { text -> onVerify(verify.copy(skipAbove = text.toDouble())) },
+            onDismiss = { editing = false },
+        )
+    }
+    SettingsRow(
+        title = SKIP_ABOVE.label,
+        subtitle = "Alerts at or above this confidence are sent without asking the model.",
+        value = skipAboveValue(verify.skipAbove),
+        enabled = enabled,
+        onClick = { editing = true },
+    )
+}
+
+internal fun skipAboveValue(skipAbove: Double): String = when (skipAbove) {
+    0.0 -> "0 · Checks No Alerts"
+    1.0 -> "1 · Checks Every Alert"
+    else -> plainNumber(skipAbove.toString())
+}
+
 internal fun verifyNote(verify: AiVerify): String = listOfNotNull(
     "The vision model confirms it's really there before the alert is sent.",
-    if (verify.on && verify.skipAbove < 1) "Not asked at ${(verify.skipAbove * 100).roundToInt()}% confidence or above." else null,
     if (verify.schedules > 1) "Applies to every schedule of this alert." else null,
 ).joinToString(" ")
