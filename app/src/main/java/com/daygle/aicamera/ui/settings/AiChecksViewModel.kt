@@ -29,6 +29,14 @@ data class AiChecksUiState(
     val pullError: String? = null,
     /** Whether a download ran while this page was open, so its end is news. */
     val pulled: Boolean = false,
+    /** The name of the vision model being deleted. */
+    val deleting: String? = null,
+    /** The name of a vision model that could not be updated or deleted, and why. */
+    val modelError: Pair<String, String>? = null,
+    val checkingModels: Boolean = false,
+    /** Whether a look for updates was asked for and done, and why the last one failed. */
+    val modelsChecked: Boolean = false,
+    val modelCheckError: String? = null,
     val testing: Boolean = false,
     val test: AiTestResult? = null,
     val testError: String? = null,
@@ -40,7 +48,9 @@ data class AiChecksUiState(
     val purging: Boolean = false,
     /** How the last purge went. */
     val purged: String? = null,
-)
+) {
+    val modelsBusy: Boolean get() = startingPull || deleting != null || ollama?.pull?.running == true
+}
 
 private fun AiChecksUiState.withOllama(status: OllamaStatus) = copy(ollama = status, pulled = pulled || status.pull.running)
 
@@ -55,7 +65,13 @@ class AiChecksViewModel @Inject constructor(
     fun loadModel() {
         loadStats()
         viewModelScope.launch { refreshPast() }
-        viewModelScope.launch { refreshOllama() }
+        viewModelScope.launch {
+            refreshOllama()
+            // As the web page does; the server remembers the answer for some hours. Left out if it fails.
+            if (_state.value.ollama?.reachable == true) {
+                repository.checkOllamaUpdates(force = false).onSuccess { ollama -> _state.update { it.withOllama(ollama) } }
+            }
+        }
     }
 
     /** A failed look is left for the next one. */
@@ -64,13 +80,53 @@ class AiChecksViewModel @Inject constructor(
     }
 
     fun pullModel(name: String) {
-        if (_state.value.startingPull || _state.value.ollama?.pull?.running == true) return
-        _state.update { it.copy(startingPull = true, pullError = null, pulled = false) }
+        if (_state.value.modelsBusy) return
+        _state.update { it.copy(startingPull = true, pullError = null, modelError = null, pulled = false) }
         viewModelScope.launch {
             repository.pullOllamaModel(name)
                 // A small one can be done already.
                 .onSuccess { ollama -> _state.update { it.withOllama(ollama).copy(startingPull = false, pulled = true) } }
                 .onFailure { cause -> _state.update { it.copy(startingPull = false, pullError = cause.reason()) } }
+        }
+    }
+
+    fun updateModel(name: String) {
+        if (_state.value.modelsBusy) return
+        _state.update { it.copy(startingPull = true, pullError = null, modelError = null, pulled = false) }
+        viewModelScope.launch {
+            repository.updateOllamaModel(name)
+                .onSuccess { ollama -> _state.update { it.withOllama(ollama).copy(startingPull = false, pulled = true) } }
+                .onFailure { cause -> _state.update { it.copy(startingPull = false, modelError = name to "Couldn't update it. ${cause.reason()}") } }
+        }
+    }
+
+    fun deleteModel(name: String) {
+        if (_state.value.modelsBusy) return
+        _state.update { it.copy(deleting = name, modelError = null) }
+        viewModelScope.launch {
+            val result = repository.deleteOllamaModel(name)
+            // It may be gone although the answer never came.
+            val ollama = result.getOrNull() ?: repository.ollamaStatus().getOrNull()
+            val gone = result.isSuccess || (ollama?.reachable == true && ollama.models.none { it.name == name })
+            _state.update { state ->
+                val read = if (ollama != null) state.withOllama(ollama) else state
+                read.copy(
+                    deleting = null,
+                    modelError = if (gone) null else name to "Couldn't delete it. ${result.exceptionOrNull()?.reason().orEmpty()}",
+                    // It would say a model that is gone was downloaded.
+                    pulled = read.pulled && !(gone && read.ollama?.pull?.model?.let(::tagged) == tagged(name)),
+                )
+            }
+        }
+    }
+
+    fun checkModelUpdates() {
+        if (_state.value.checkingModels) return
+        _state.update { it.copy(checkingModels = true, modelCheckError = null) }
+        viewModelScope.launch {
+            repository.checkOllamaUpdates(force = true)
+                .onSuccess { ollama -> _state.update { it.withOllama(ollama).copy(checkingModels = false, modelsChecked = true) } }
+                .onFailure { cause -> _state.update { it.copy(checkingModels = false, modelCheckError = cause.reason()) } }
         }
     }
 

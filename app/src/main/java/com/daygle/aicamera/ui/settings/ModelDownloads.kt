@@ -8,12 +8,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.daygle.aicamera.data.CloudflareAccessRequiredException
+import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.data.model.OllamaStatus
 import com.daygle.aicamera.ui.PollWhile
 import com.daygle.aicamera.ui.components.SettingsDivider
 import com.daygle.aicamera.ui.components.SettingsRow
 import com.daygle.aicamera.ui.components.SettingsSection
+import kotlinx.serialization.json.JsonObject
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.ConnectException
@@ -31,15 +33,25 @@ enum class DownloadStep {
     FAILED,
 }
 
-/** A detection model being installed on the server. */
+/** A detection model being installed on the server, or made again. */
 data class ModelDownload(
     val model: AiModel,
     /** `640`, or `640x384` for a widescreen one. */
     val size: String,
     val step: DownloadStep = DownloadStep.RUNNING,
+    /** Why it failed or, when it is done, why the detector could not take it on. */
     val error: String? = null,
+    /** Whether [model] is an installed one being made again. */
+    val updating: Boolean = false,
 ) {
     fun sameAs(other: ModelDownload) = model.id == other.model.id && size == other.size
+
+    /** Whether [models], as they are now, show that it has finished. */
+    fun landedIn(models: List<AiModel>): Boolean {
+        val now = models.firstOrNull { it.installed && it.id == model.id && it.size?.content == size } ?: return false
+        return !updating || now.installedVersion != model.installedVersion || now.sizeBytes != model.sizeBytes ||
+            now.updateForCloseUps != model.updateForCloseUps
+    }
 }
 
 /** The sizes the web dashboard offers. */
@@ -57,6 +69,10 @@ internal fun ServerSettingsUiState.withModels(models: List<AiModel>): ServerSett
     return copy(installedModels = installed, downloadableModels = others.filter { it.id.isNotEmpty() }.sortedByDescending { it.recommended })
 }
 
+/** With the AI settings read again, if they could be. */
+internal fun ServerSettingsUiState.withAiSettings(settings: JsonObject?): ServerSettingsUiState =
+    if (settings == null) this else copy(server = JsonObject(server + (ServerSettingsGroup.AI.section to sanitizeSettings(ServerSettingsGroup.AI, settings))))
+
 /**
  * Whether the server may still be installing a model although the request
  * failed: the connection dropped, or a proxy in front of it gave up waiting.
@@ -70,22 +86,32 @@ internal fun mayStillBeInstalling(cause: Throwable): Boolean = when (cause) {
 }
 
 internal fun downloadNote(download: ModelDownload): String {
+    if (download.updating) {
+        return when (download.step) {
+            DownloadStep.RUNNING -> "Updating… This can take several minutes."
+            DownloadStep.LOST -> "The connection dropped during the update. The server may still be working on it. This changes once it is done."
+            DownloadStep.DONE -> "Updated." +
+                (if (download.model.family == "face" && !download.model.active) " It is now the Face Model." else "") + reloadNote(download)
+            DownloadStep.FAILED -> "Couldn't update it. ${download.error.orEmpty()}".trim()
+        }
+    }
     val name = "${download.model.label} · ${MODEL_SIZES.firstOrNull { it.first == download.size }?.second ?: download.size}"
     return when (download.step) {
         DownloadStep.RUNNING -> "Installing $name…"
         DownloadStep.LOST -> "The connection dropped while installing $name. The server may still be working on it. This updates once it is installed."
-        DownloadStep.DONE -> "Installed $name." + if (download.model.family == "face") " It is now the Face Model." else " Choose it under Detection Model to use it."
+        DownloadStep.DONE -> "Installed $name." + if (download.model.family == "face") " It is now the Face Model." else " Choose it under Detection Model to use it." + reloadNote(download)
         DownloadStep.FAILED -> "Couldn't install $name. ${download.error.orEmpty()}".trim()
     }
 }
+
+private fun reloadNote(download: ModelDownload): String = download.error?.let { " The detector couldn't load it: $it" }.orEmpty()
 
 /** Installs detection models on the server: which one, then for what size. */
 @Composable
 internal fun DownloadModelsSection(state: ServerSettingsUiState, viewModel: ServerSettingsViewModel) {
     if (state.downloadableModels.isEmpty()) return
     val download = state.modelDownload
-    PollWhile(download?.step == DownloadStep.LOST, everyMs = 15_000, poll = viewModel::refreshLostDownload)
-    val enabled = download?.step != DownloadStep.RUNNING && state.saving == null
+    val enabled = !state.modelsBusy
     SettingsSection(title = "Download Models", icon = Icons.Filled.Download) {
         val families = listOf(
             Triple("object", "Download a Detection Model", "It isn't used until you choose it."),
@@ -96,7 +122,7 @@ internal fun DownloadModelsSection(state: ServerSettingsUiState, viewModel: Serv
             DownloadModelRow(
                 title = title,
                 subtitle = "This can take several minutes. $use",
-                note = download?.takeIf { it.model.family == family }?.let(::downloadNote),
+                note = download?.takeIf { !it.updating && it.model.family == family }?.let(::downloadNote),
                 models = state.downloadableModels.filter { it.family == family },
                 installed = state.installedModels,
                 enabled = enabled,
@@ -151,7 +177,6 @@ private val PULL_NAME = SettingField(
 internal fun DownloadVisionModelSection(state: ServerSettingsUiState, checks: AiChecksViewModel, ai: AiChecksUiState) {
     // Servers without a built-in one don't say.
     val ollama = ai.ollama ?: return
-    PollWhile(ollama.pull.running, poll = checks::refreshOllama)
     var choosing by remember { mutableStateOf(false) }
     var entering by remember { mutableStateOf(false) }
     if (choosing) {
@@ -168,7 +193,8 @@ internal fun DownloadVisionModelSection(state: ServerSettingsUiState, checks: Ai
         )
     }
     if (entering) ValueDialog(PULL_NAME, "", checks::pullModel, { entering = false })
-    val note = ai.pullError ?: pullNote(ai, visionModels(state, ollama).map { it.path })
+    // An update is told of on the model's own row.
+    val note = ai.pullError ?: if (ollama.pull.kind == "update") null else pullNote(ai, visionModels(state, ollama).map { it.path })
     SettingsSection(title = "Download Models", icon = Icons.Filled.Download) {
         SettingsRow(
             title = "Download a Vision Model",
@@ -179,7 +205,7 @@ internal fun DownloadVisionModelSection(state: ServerSettingsUiState, checks: Ai
                 else -> "The server has no Ollama. Install it on the web AI page."
             },
             value = note,
-            enabled = ollama.reachable && !ollama.pull.running && !ai.startingPull,
+            enabled = ollama.reachable && !ai.modelsBusy,
             onClick = { choosing = true },
         )
     }
@@ -190,9 +216,9 @@ internal fun modelBytes(bytes: Long): String =
     if (bytes >= 1_000_000_000) String.format(Locale.US, "%.1f GB", bytes / 1e9) else "${bytes / 1_000_000} MB"
 
 /** Ollama takes a name without a tag to mean the latest. */
-private fun tagged(name: String): String = if (':' in name) name else "$name:latest"
+internal fun tagged(name: String): String = if (':' in name) name else "$name:latest"
 
-/** How a download is going. [choices] are the models the Model setting offers. */
+/** How a download or an update is going. [choices] are the models the Model setting offers. */
 internal fun pullNote(ai: AiChecksUiState, choices: List<String>): String? {
     val ollama: OllamaStatus = ai.ollama ?: return null
     val pull = ollama.pull
@@ -207,7 +233,7 @@ internal fun pullNote(ai: AiChecksUiState, choices: List<String>): String? {
         return "${if (updating) "Updating" else "Downloading"} $name$progress"
     }
     if (!ai.pulled) return null
-    if (pull.ok != true) return "Couldn't download $name. ${pull.error.orEmpty()}".trim()
+    if (pull.ok != true) return "Couldn't ${if (updating) "update" else "download"} $name. ${pull.error.orEmpty()}".trim()
     if (updating) return "Updated $name."
     val model = ollama.models.firstOrNull { tagged(it.name) == tagged(name) }
     return "Downloaded $name. " + when {

@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import javax.inject.Inject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
 internal fun draftKey(group: ServerSettingsGroup, key: String) = "${group.name}:$key"
@@ -45,6 +46,15 @@ data class ServerSettingsUiState(
     /** Every model the server could install, whether or not it has it in some size. */
     val downloadableModels: List<AiModel> = emptyList(),
     val modelDownload: ModelDownload? = null,
+    /** The newest version of each model by id; empty until looked for. */
+    val latestModels: Map<String, String> = emptyMap(),
+    val checkingModels: Boolean = false,
+    /** Why the last look for updates failed. */
+    val modelCheckError: String? = null,
+    /** The path of the model being deleted. */
+    val deletingModel: String? = null,
+    /** The path of a model that could not be deleted, and why. */
+    val deleteModelError: Pair<String, String>? = null,
     /** Null until known. */
     val cameras: List<Camera>? = null,
     /** Null until known. */
@@ -230,14 +240,30 @@ class ServerSettingsViewModel @Inject constructor(
         _state.update { it.choosing(key, model).copy(error = null, message = null) }
     }
 
+    /** Read the models again, for which of them are in use. */
+    suspend fun refreshModels() {
+        repository.aiModels().onSuccess { models -> _state.update { it.withModels(models) } }
+    }
+
     /** Install a detection model made for [size]. */
-    fun downloadModel(model: AiModel, size: String) {
-        if (_state.value.loading || _state.value.saving != null || _state.value.modelDownload?.step == DownloadStep.RUNNING) return
-        val download = ModelDownload(model, size)
-        _state.update { it.copy(modelDownload = download) }
+    fun downloadModel(model: AiModel, size: String) = install(ModelDownload(model, size))
+
+    /** Make an installed detection model again with the server's newer version. */
+    fun updateModel(model: AiModel) {
+        install(ModelDownload(model, model.size?.content ?: return, updating = true))
+    }
+
+    private fun install(download: ModelDownload) {
+        if (_state.value.modelsBusy) return
+        _state.update { it.copy(modelDownload = download, deleteModelError = null) }
         viewModelScope.launch {
-            repository.downloadAiModel(model.id, size)
-                .onSuccess { finishDownload(download) }
+            val result = if (download.updating) {
+                repository.updateAiModel(download.model.id, download.size)
+            } else {
+                repository.downloadAiModel(download.model.id, download.size)
+            }
+            result
+                .onSuccess { finishDownload(download.copy(error = (it["reload_error"] as? JsonPrimitive)?.contentOrNull)) }
                 .onFailure { cause ->
                     val next = if (mayStillBeInstalling(cause)) {
                         download.copy(step = DownloadStep.LOST)
@@ -253,20 +279,53 @@ class ServerSettingsViewModel @Inject constructor(
     suspend fun refreshLostDownload() {
         val download = _state.value.modelDownload?.takeIf { it.step == DownloadStep.LOST } ?: return
         val models = repository.aiModels().getOrNull() ?: return
-        if (models.hasSize(download.model.id, download.size)) finishDownload(download)
+        if (download.landedIn(models)) finishDownload(download)
     }
 
     private suspend fun finishDownload(download: ModelDownload) {
         val models = repository.aiModels().getOrNull()
-        // The server puts a new face model to use itself.
-        val settings = if (download.model.family == "face") repository.extendedServerSettings(ServerSettingsGroup.AI).getOrNull() else null
+        // The server puts a new face model to use itself, and sets the size of a detection model in use.
+        val settings = if (download.model.family == "face" || download.model.active) repository.extendedServerSettings(ServerSettingsGroup.AI).getOrNull() else null
         _state.update { state ->
             // Another may have been started since.
             val done = if (state.modelDownload?.sameAs(download) == true) state.copy(modelDownload = download.copy(step = DownloadStep.DONE)) else state
             val read = if (models != null) done.withModels(models) else done
-            if (settings == null) read else read.copy(
-                server = JsonObject(read.server + (ServerSettingsGroup.AI.section to sanitizeSettings(ServerSettingsGroup.AI, settings))),
-            )
+            read.withAiSettings(settings)
+        }
+    }
+
+    fun checkModelUpdates() {
+        if (_state.value.checkingModels) return
+        _state.update { it.copy(checkingModels = true, modelCheckError = null) }
+        viewModelScope.launch {
+            val result = repository.checkAiModelUpdates()
+            val error = result.fold({ it.error }, { serverErrorDetail(it) ?: it.friendlyMessage() })
+            _state.update { state ->
+                val latest = result.getOrNull()?.takeIf { it.error == null }
+                    ?.models?.mapNotNull { model -> model.version?.let { model.id to it } }?.toMap()
+                state.copy(checkingModels = false, modelCheckError = error, latestModels = latest ?: state.latestModels)
+            }
+        }
+    }
+
+    fun deleteModel(model: AiModel) {
+        if (_state.value.modelsBusy) return
+        _state.update { it.copy(deletingModel = model.path, deleteModelError = null) }
+        viewModelScope.launch {
+            val failure = repository.deleteAiModel(model.id, model.size?.content).exceptionOrNull()
+            val models = repository.aiModels().getOrNull()
+            // The server stops pointing at a face model it no longer has.
+            val settings = if (model.family == "face") repository.extendedServerSettings(ServerSettingsGroup.AI).getOrNull() else null
+            // It may be gone although the answer never came.
+            val gone = failure == null || models?.none { it.installed && it.path == model.path } == true
+            _state.update { state ->
+                (if (models != null) state.withModels(models) else state).withAiSettings(settings).copy(
+                    deletingModel = null,
+                    deleteModelError = if (gone) null else model.path to (serverErrorDetail(failure) ?: failure.friendlyMessage()),
+                    // It would say a model that is gone was installed.
+                    modelDownload = state.modelDownload?.takeUnless { gone && it.step != DownloadStep.LOST && it.model.id == model.id && it.size == model.size?.content },
+                )
+            }
         }
     }
 

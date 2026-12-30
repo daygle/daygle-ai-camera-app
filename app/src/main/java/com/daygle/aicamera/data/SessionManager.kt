@@ -435,6 +435,7 @@ class SessionManager {
             // The vision model is asked about every object in the picture.
             "/ai-verification/test" to 5,
             "/ai/download-model" to 20,
+            "/ai/update-model" to 20,
         )
 
         private val CSRF_INPUT = Regex(

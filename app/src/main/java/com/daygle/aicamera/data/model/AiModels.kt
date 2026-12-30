@@ -21,6 +21,14 @@ data class AiModel(
     val description: String = "",
     @SerialName("approx_mb") val approxMb: Double? = null,
     val recommended: Boolean = false,
+    /** Whether the server is set to use it. */
+    val active: Boolean = false,
+    @SerialName("can_delete") val canDelete: Boolean = true,
+    /** Made by an earlier server, and better when made again. */
+    @SerialName("update_for_close_ups") val updateForCloseUps: Boolean = false,
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
+    /** The version of the tool it was made with. */
+    @SerialName("installed_version") val installedVersion: String? = null,
     /** The width the model was made for; null when it is not installed. */
     @SerialName("exported_imgsz") val width: Int? = null,
     /** Null when the server could not read the file. */
@@ -30,6 +38,16 @@ data class AiModel(
 /** The [size] is `640`, or `640x384` for a widescreen one. */
 @Serializable
 data class ModelDownloadRequest(val model: String, @SerialName("imgsz") val size: String)
+
+/** `GET /api/settings/ai/check-model-updates`. */
+@Serializable
+data class ModelUpdateCheck(
+    val error: String? = null,
+    val models: List<LatestModel> = emptyList(),
+)
+
+@Serializable
+data class LatestModel(val id: String, @SerialName("latest_version") val version: String? = null)
 
 /** How a model file was made. */
 @Serializable
