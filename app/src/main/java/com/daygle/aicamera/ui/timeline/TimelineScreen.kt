@@ -83,7 +83,7 @@ import com.daygle.aicamera.ui.LocalUse24Hour
 import com.daygle.aicamera.ui.components.EmptyState
 import com.daygle.aicamera.ui.components.ErrorState
 import com.daygle.aicamera.ui.components.LoadingState
-import com.daygle.aicamera.ui.components.soundBarColors
+import com.daygle.aicamera.ui.components.labelColorsOn
 import com.daygle.aicamera.ui.datePickerDate
 import com.daygle.aicamera.ui.datePickerMillis
 import com.daygle.aicamera.ui.formatEventLabel
@@ -361,6 +361,7 @@ fun TimelineScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
+                        val barColors = labelColorsOn(MaterialTheme.colorScheme.background)
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -373,6 +374,7 @@ fun TimelineScreen(
                                 icon = Icons.Filled.Videocam,
                                 segments = data.objectSegments,
                                 color = MaterialTheme.colorScheme.primary,
+                                labelColors = barColors,
                                 locale = locale,
                                 scrollState = laneScroll,
                                 minuteWidth = minuteWidth,
@@ -385,7 +387,7 @@ fun TimelineScreen(
                                 icon = Icons.Filled.GraphicEq,
                                 segments = data.soundSegments,
                                 color = MaterialTheme.colorScheme.tertiary,
-                                soundColors = soundBarColors(MaterialTheme.colorScheme.background),
+                                labelColors = barColors,
                                 locale = locale,
                                 scrollState = laneScroll,
                                 minuteWidth = minuteWidth,
@@ -519,8 +521,8 @@ private fun TimelineLane(
     minuteWidth: Float,
     onMinuteWidthChange: (Float) -> Unit,
     onSegmentClick: (Int) -> Unit,
-    /** The bars whose sound is in here have that colour instead of [color]. */
-    soundColors: Map<String, Color> = emptyMap(),
+    /** The bars whose object or sound is in here have that colour instead of [color]. */
+    labelColors: Map<String, Color> = emptyMap(),
 ) {
     // The gesture detector below is installed once; read the latest width and
     // callback through State so each pinch builds on the current zoom instead
@@ -636,7 +638,7 @@ private fun TimelineLane(
                     val width = segment.durationMinutes * pxPerMinute
                     
                     drawRoundRect(
-                        color = segment.sound?.let(soundColors::get) ?: color,
+                        color = segment.label?.let(labelColors::get) ?: color,
                         topLeft = Offset(x, 20.dp.toPx()),
                         size = Size(width.coerceAtLeast(4f), 80.dp.toPx()),
                         cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())

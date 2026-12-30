@@ -3,7 +3,9 @@ package com.daygle.aicamera.ui.events
 import com.daygle.aicamera.data.model.Detection
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.metadataDouble
+import com.daygle.aicamera.data.model.metadataLabel
 import com.daygle.aicamera.data.model.metadataString
+import com.daygle.aicamera.data.model.objectId
 import com.daygle.aicamera.data.model.soundId
 import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.isMotionDetection
@@ -19,9 +21,11 @@ internal fun isMotionEvent(event: Event): Boolean =
 internal fun isSoundEvent(event: Event): Boolean =
     isSoundDetection(event.source, event.triggerType, event.triggerLabel, event.detections.map { it.label })
 
-/** The sound a sound event is called after, for its colour. */
-internal fun Event.soundId(): String? =
-    soundId(listOf(topLabel) + detections.sortedByDescending { it.confidence }.map { it.label } + metadataString("label"))
+/** The sound or object an event is called after, which its colour goes by; null for motion. */
+internal fun Event.colorLabel(): String? {
+    val named = listOf(triggerLabel) + detections.sortedByDescending { it.confidence }.map { it.label } + metadataLabel()
+    return if (isSoundEvent(this)) soundId(named) else objectId(named)
+}
 
 /**
  * The detections a list row sums up. A sound event may carry none: what was
