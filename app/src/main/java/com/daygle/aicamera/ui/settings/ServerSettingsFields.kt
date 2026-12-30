@@ -127,7 +127,7 @@ internal data class SettingField(
 }
 
 /** A number without a trailing ".0" or an exponent. */
-private fun plainNumber(value: String): String =
+internal fun plainNumber(value: String): String =
     value.toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString() ?: value
 
 /** How a choice reads on screen; the server is still sent the value itself. */

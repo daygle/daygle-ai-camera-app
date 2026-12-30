@@ -2,6 +2,7 @@ package com.daygle.aicamera.ui.alerts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.daygle.aicamera.data.AiVerify
 import com.daygle.aicamera.data.AlertConfig
 import com.daygle.aicamera.data.AlertSource
 import com.daygle.aicamera.data.AlertTarget
@@ -44,11 +45,11 @@ data class AlertsUiState(
         get() = modelError?.takeIf { targets.any { target -> target.verify?.on == true } }
             ?.let { "The vision model is failing ($it), so alerts with AI Verify on are sent unchecked. See Settings > Server Settings > AI Checking & Descriptions." }
 
-    fun withVerify(path: List<Any>, on: Boolean): AlertsUiState {
-        val stored = config?.let { alertTargets(it.cameras, it.faceRules) }.orEmpty().firstOrNull { it.verify?.path == path }?.verify?.on
+    fun withVerify(verify: AiVerify): AlertsUiState {
+        val stored = config?.let { alertTargets(it.cameras, it.faceRules) }.orEmpty().firstNotNullOfOrNull { target -> target.verify?.takeIf { it.path == verify.path } }
         return copy(
-            targets = targets.map { if (it.verify?.path == path) it.copy(verify = it.verify.copy(on = on)) else it },
-            verifyEdited = if (on == stored) verifyEdited - setOf(path) else verifyEdited + setOf(path),
+            targets = targets.map { if (it.verify?.path == verify.path) it.copy(verify = verify) else it },
+            verifyEdited = if (verify == stored) verifyEdited - setOf(verify.path) else verifyEdited + setOf(verify.path),
             message = null,
         )
     }
@@ -111,8 +112,8 @@ class AlertsViewModel @Inject constructor(
         )
     }
 
-    /** Every schedule of the rule at [path] changes with it. */
-    fun onVerify(path: List<Any>, on: Boolean) = _state.update { it.withVerify(path, on) }
+    /** Every schedule of the rule [verify] is on changes with it. */
+    fun onVerify(verify: AiVerify) = _state.update { it.withVerify(verify) }
 
     /** Write the edited alerts into the configs and send them to the server. */
     fun save() {
