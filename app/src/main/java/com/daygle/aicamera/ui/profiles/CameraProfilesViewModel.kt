@@ -6,10 +6,12 @@ import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.CameraProfile
 import com.daygle.aicamera.data.model.CameraProfileRequest
 import com.daygle.aicamera.data.model.ProfiledCamera
+import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.serverErrorDetail
 import com.daygle.aicamera.ui.friendlyMessage
 import com.daygle.aicamera.ui.settings.SettingField
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,31 +86,6 @@ internal val CameraProfile.shortName: String get() = name.replace(MODE_SUFFIX, "
 /** The server's id for a mode with no profile: every setting follows Live Performance. */
 internal fun globalDefaultId(mode: String) = "global-default-$mode"
 
-/** The camera that is open, with the profiles chosen for it so far. */
-internal data class CameraChoiceEditor(
-    val camera: ProfiledCamera,
-    val dayProfileId: String? = camera.choice.dayProfileId,
-    val nightProfileId: String? = camera.choice.nightProfileId,
-    val active: String = camera.choice.active,
-) {
-    /** Switched by hand, so [active] can be changed; otherwise the server would switch it back. */
-    val manual: Boolean get() = camera.choice.source == "manual"
-
-    fun profileId(mode: String): String? = if (mode == "night") nightProfileId else dayProfileId
-
-    fun withProfile(mode: String, id: String?): CameraChoiceEditor =
-        if (mode == "night") copy(nightProfileId = id) else copy(dayProfileId = id)
-
-    /** Only what differs, so that a change made elsewhere meanwhile is not undone. */
-    fun changes(): JsonObject = JsonObject(buildMap {
-        if (dayProfileId != camera.choice.dayProfileId) put("day_preset_id", JsonPrimitive(dayProfileId))
-        if (nightProfileId != camera.choice.nightProfileId) put("night_preset_id", JsonPrimitive(nightProfileId))
-        if (active != camera.choice.active) put("active", JsonPrimitive(active))
-    })
-
-    val changed: Boolean get() = changes().isNotEmpty()
-}
-
 internal data class CameraProfilesUiState(
     val loading: Boolean = true,
     /** Why the list could not be read. */
@@ -119,6 +96,10 @@ internal data class CameraProfilesUiState(
     val defaults: JsonObject = JsonObject(emptyMap()),
     val editor: ProfileEditor? = null,
     val cameraEditor: CameraChoiceEditor? = null,
+    /** Today's sunrise and sunset where [cameraEditor] is, once known. */
+    val sunTimes: SunTimes? = null,
+    /** Why they could not be worked out. */
+    val sunError: String? = null,
     /** A save or delete is in flight. */
     val saving: Boolean = false,
     val deleting: Boolean = false,
@@ -149,7 +130,12 @@ internal data class CameraProfilesUiState(
         cameraEditor = null,
         saving = false,
         saveError = null,
-        message = "${saved.displayName} saved.",
+        // The server checks every half minute which profile an automatic camera should use.
+        message = if (saved.source == "manual") {
+            "${saved.displayName} saved."
+        } else {
+            "${saved.displayName} saved. It can take up to a minute to switch."
+        },
     )
 
     /** The editor closed with [saved], as the server stored it, in the list. */
@@ -184,7 +170,7 @@ internal data class CameraProfilesUiState(
 /**
  * Admins only: the Day and Night profiles cameras choose from, as on the web
  * Settings > Camera Profiles tab. Saving one updates every camera that uses it. Also
- * chooses which of them each camera uses.
+ * chooses which of them each camera uses, and what switches it between day and night.
  */
 @HiltViewModel
 class CameraProfilesViewModel @Inject constructor(
@@ -193,6 +179,8 @@ class CameraProfilesViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(CameraProfilesUiState())
     internal val state: StateFlow<CameraProfilesUiState> = _state.asStateFlow()
+
+    private var sunJob: Job? = null
 
     init {
         load()
@@ -231,6 +219,14 @@ class CameraProfilesViewModel @Inject constructor(
     fun duplicate() = edit { it?.duplicate() }
 
     fun openCamera(camera: ProfiledCamera) = editCamera { CameraChoiceEditor(camera) }
+
+    fun chooseSource(source: String) = editCamera { it?.copy(source = source) }
+
+    fun chooseStart(mode: String, time: String) = editCamera { it?.withStart(mode, time) }
+
+    fun chooseTimezone(timezone: String) = editCamera { it?.copy(timezone = timezone) }
+
+    internal fun chooseLocation(location: Coordinates) = editCamera { it?.copy(location = location) }
 
     fun chooseProfile(mode: String, id: String?) = editCamera { it?.withProfile(mode, id) }
 
@@ -294,10 +290,10 @@ class CameraProfilesViewModel @Inject constructor(
 
     fun saveCamera() {
         val editor = _state.value.cameraEditor ?: return
-        if (_state.value.saving || !editor.changed) return
+        if (_state.value.saving || !editor.canSave) return
         _state.update { it.copy(saving = true, saveError = null) }
         viewModelScope.launch {
-            val result = repository.saveCameraProfileChoice(editor.camera.id, editor.changes())
+            val result = repository.saveProfiledCamera(editor.camera.id, editor.changes())
             _state.update { state ->
                 result.fold(
                     { state.saved(it) },
@@ -311,8 +307,33 @@ class CameraProfilesViewModel @Inject constructor(
         }
     }
 
-    private fun editCamera(change: (CameraChoiceEditor?) -> CameraChoiceEditor?) = _state.update {
-        if (it.saving) it else it.copy(cameraEditor = change(it.cameraEditor), saveError = null)
+    private fun editCamera(change: (CameraChoiceEditor?) -> CameraChoiceEditor?) {
+        val before = _state.value.cameraEditor?.sunQuery()
+        _state.update {
+            if (it.saving) it else it.copy(cameraEditor = change(it.cameraEditor), saveError = null)
+        }
+        val editor = _state.value.cameraEditor
+        if (editor?.sunQuery() != before) loadSunTimes(editor)
+    }
+
+    /** What the sunrise and sunset shown depend on. Null when they are not used. */
+    private fun CameraChoiceEditor.sunQuery(): Triple<String, Coordinates, String>? =
+        location?.takeIf { source == "solar" }?.let { Triple(camera.id, it, timezone) }
+
+    /** Shows what a location and timezone come to before they are saved, so that a wrong one stands out. */
+    private fun loadSunTimes(editor: CameraChoiceEditor?) {
+        sunJob?.cancel()
+        _state.update { it.copy(sunTimes = null, sunError = null) }
+        val (cameraId, place, timezone) = editor?.sunQuery() ?: return
+        sunJob = viewModelScope.launch {
+            val result = repository.sunTimes(cameraId, place.latitude, place.longitude, timezone)
+            _state.update { state ->
+                result.fold(
+                    { state.copy(sunTimes = it) },
+                    { state.copy(sunError = serverErrorDetail(it) ?: it.friendlyMessage()) },
+                )
+            }
+        }
     }
 
     /** Change what is open. Ignored during a save, which would otherwise lose it. */

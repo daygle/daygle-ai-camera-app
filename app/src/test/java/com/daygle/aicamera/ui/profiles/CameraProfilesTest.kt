@@ -151,6 +151,7 @@ class CameraProfilesTest {
         """
         {"cameras": [
             {"id": "yard", "name": "Yard", "stream_url": "rtsp://cam/1",
+             "timezone": "Australia/Sydney", "latitude": -33.8688, "longitude": 151.2093,
              "detection_profiles": {"active": "night", "source": "solar", "day": {"ingest_frame_fps": 4}, "night": {},
                 "day_preset_id": "yard-day", "night_preset_id": "global-default-night"}},
             {"id": "old", "name": " ", "detection_profiles": {"active": "day", "source": "manual", "day": {}, "night": {}}}
@@ -181,13 +182,13 @@ class CameraProfilesTest {
         assertFalse(editor.changed)
         assertFalse(editor.manual)
         val night = editor.withProfile("night", "balanced-night")
-        assertEquals("""{"night_preset_id":"balanced-night"}""", night.changes().toString())
+        assertEquals("""{"detection_profiles":{"night_preset_id":"balanced-night"}}""", night.changes().toString())
         assertFalse(night.withProfile("night", "global-default-night").changed)
 
         val manual = CameraChoiceEditor(cameras[1])
         assertTrue(manual.manual)
         assertEquals(
-            """{"day_preset_id":"alley-day","active":"night"}""",
+            """{"detection_profiles":{"day_preset_id":"alley-day","active":"night"}}""",
             manual.withProfile("day", "alley-day").copy(active = "night").changes().toString(),
         )
     }
@@ -200,7 +201,7 @@ class CameraProfilesTest {
         assertNull(saved.cameraEditor)
         assertFalse(saved.saving)
         assertEquals(listOf(stored, cameras[1]), saved.cameras)
-        assertEquals("Yard saved.", saved.message)
+        assertEquals("Yard saved. It can take up to a minute to switch.", saved.message)
     }
 
     @Test
@@ -220,5 +221,65 @@ class CameraProfilesTest {
         assertFalse(state.saving)
         assertFalse(state.deleting)
         assertEquals("yard deleted.", state.message)
+    }
+
+    @Test
+    fun readsCoordinatesAsCopiedFromAMap() {
+        assertEquals(Coordinates(-33.8688, 151.2093), Coordinates.parse(" -33.8688, 151.2093 "))
+        assertEquals(Coordinates(-33.8688, 151.209312), Coordinates.parse("\u221233.8688 151.2093123"))
+        assertEquals("0.00001, -20", Coordinates.parse("0.00001,-20").toString())
+        for (text in listOf("", "-33.8688", "91, 0", "0, 181", "33,86, 151,2", "north, east", "NaN, 0")) {
+            assertNull(text, Coordinates.parse(text))
+        }
+    }
+
+    @Test
+    fun readsTheSwitchingAsTheServerAppliesIt() {
+        val sun = cameras[0]
+        assertEquals("solar", sun.source)
+        assertEquals("solar", sun.copy(choice = sun.choice.copy(source = "schedule")).source)
+        assertEquals("manual", sun.copy(longitude = null).source)
+        assertEquals("onvif", cameras[1].copy(choice = cameras[1].choice.copy(source = "onvif")).source)
+    }
+
+    @Test
+    fun leavingTheSunRemovesTheLocation() {
+        val sun = CameraChoiceEditor(cameras[0])
+        val times = sun.copy(source = "schedule").withStart("day", "06:30")
+        assertTrue(times.removesLocation)
+        assertEquals(
+            """{"detection_profiles":{"source":"schedule","day_start":"06:30"},"latitude":null,"longitude":null}""",
+            times.changes().toString(),
+        )
+        assertFalse(times.copy(source = "solar").changed)
+        // The one shown is sent, as the server may have switched meanwhile.
+        assertEquals(
+            """{"detection_profiles":{"source":"manual","active":"night"},"latitude":null,"longitude":null}""",
+            sun.copy(source = "manual").changes().toString(),
+        )
+    }
+
+    @Test
+    fun theSunNeedsALocation() {
+        val solar = CameraChoiceEditor(cameras[1]).copy(source = "solar", timezone = "Australia/Perth")
+        assertTrue(solar.changed)
+        assertFalse(solar.canSave)
+        val placed = solar.copy(location = Coordinates(-31.95, 115.86))
+        assertTrue(placed.canSave)
+        assertEquals(
+            """{"detection_profiles":{"source":"solar"},"timezone":"Australia/Perth","latitude":-31.95,"longitude":115.86}""",
+            placed.changes().toString(),
+        )
+        // Nothing of it is sent once switched back by hand.
+        assertFalse(placed.copy(source = "manual").changed)
+    }
+
+    @Test
+    fun offersThePhonesTimezoneFirstAndFindsCitiesByName() {
+        val zones = timezones(current = "UTC", phone = "Australia/Sydney")
+        assertEquals(listOf("Australia/Sydney", "UTC"), zones.take(2))
+        assertEquals(zones.distinct(), zones)
+        assertEquals(listOf("America/New_York"), zones.matching("new york"))
+        assertEquals("UTC", timezones(current = "UTC", phone = "GMT").first())
     }
 }

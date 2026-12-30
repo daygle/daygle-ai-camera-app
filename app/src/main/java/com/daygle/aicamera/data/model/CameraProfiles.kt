@@ -45,6 +45,10 @@ data class ProfiledCamerasResponse(
 data class ProfiledCamera(
     val id: String,
     val name: String? = null,
+    /** IANA name; the camera's day and night start times are in it. */
+    val timezone: String = "UTC",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     @SerialName("detection_profiles") val choice: CameraProfileChoice = CameraProfileChoice(),
 ) {
     val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: id
@@ -57,7 +61,17 @@ data class CameraProfileChoice(
     val active: String = "day",
     /** What switches [active]: `manual`, `schedule`, `solar` or `onvif`. */
     val source: String = "manual",
+    /** `HH:mm`. With `solar` the server sets both every day. */
+    @SerialName("day_start") val dayStart: String = "07:00",
+    @SerialName("night_start") val nightStart: String = "19:00",
     /** Null on a camera that keeps settings of its own instead of a profile's. */
     @SerialName("day_preset_id") val dayProfileId: String? = null,
     @SerialName("night_preset_id") val nightProfileId: String? = null,
+)
+
+/** Today's sunrise and sunset (`HH:mm`) at a place, in the timezone asked for. */
+@Serializable
+data class SunTimes(
+    @SerialName("day_start") val sunrise: String,
+    @SerialName("night_start") val sunset: String,
 )

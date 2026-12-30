@@ -20,6 +20,7 @@ import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.ProfiledCamera
 import com.daygle.aicamera.data.model.ProfiledCamerasResponse
 import com.daygle.aicamera.data.model.PushSettings
+import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.PushTestResponse
 import com.daygle.aicamera.data.model.Recording
@@ -352,16 +353,25 @@ interface DaygleApi {
     suspend fun profiledCameras(): ProfiledCamerasResponse
 
     /**
-     * Admin only. Body: `{"detection_profiles": {...}}` with just the choices
-     * to change; the server keeps everything else about the camera.
+     * Admin only. The body holds just what to change; the server keeps
+     * everything else about the camera.
      */
     @PUT("api/cameras/{id}")
-    suspend fun saveCameraProfileChoice(
+    suspend fun saveProfiledCamera(
         @Header("X-CSRF-Token") csrfToken: String,
         @Header("Origin") origin: String,
         @Path("id") cameraId: String,
         @Body body: JsonObject,
     ): ProfiledCamera
+
+    /** Admin only. Refused (400) where the sun does not rise or set today. */
+    @GET("api/cameras/{id}/profile-schedule-suggestion")
+    suspend fun sunTimes(
+        @Path("id") cameraId: String,
+        @Query("latitude") latitude: Double,
+        @Query("longitude") longitude: Double,
+        @Query("timezone") timezone: String,
+    ): SunTimes
 
     /** Admin only. Host CPU, load, RAM, GPU and video-decode snapshot (the web System page). */
     @GET("api/system/resources")

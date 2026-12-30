@@ -434,7 +434,7 @@ private fun SecretDialog(field: SettingField, current: String, onSet: (String) -
 }
 
 @Composable
-private fun EditDialog(
+internal fun EditDialog(
     title: String,
     canSet: Boolean,
     onSet: () -> Unit,

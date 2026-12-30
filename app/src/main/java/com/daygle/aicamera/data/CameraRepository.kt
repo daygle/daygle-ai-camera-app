@@ -20,6 +20,7 @@ import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.ProfiledCamera
 import com.daygle.aicamera.data.model.PushSettings
+import com.daygle.aicamera.data.model.SunTimes
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.RecordingSavedRequest
@@ -456,10 +457,14 @@ class CameraRepository(
     /** Admin only: which profiles each camera uses. */
     suspend fun profiledCameras(): Result<List<ProfiledCamera>> = suspendRunCatching { session.api.profiledCameras().cameras }
 
-    /** Admin only: change just the [choices] given (`day_preset_id`, `night_preset_id`, `active`). */
-    suspend fun saveCameraProfileChoice(cameraId: String, choices: JsonObject): Result<ProfiledCamera> = withCsrf { csrf, origin ->
-        session.api.saveCameraProfileChoice(csrf, origin, cameraId, JsonObject(mapOf("detection_profiles" to choices)))
+    /** Admin only: which profiles each camera uses, and how it switches. Change just the [changes] given. */
+    suspend fun saveProfiledCamera(cameraId: String, changes: JsonObject): Result<ProfiledCamera> = withCsrf { csrf, origin ->
+        session.api.saveProfiledCamera(csrf, origin, cameraId, changes)
     }
+
+    /** Admin only: today's sunrise and sunset at a place, as the server works them out. */
+    suspend fun sunTimes(cameraId: String, latitude: Double, longitude: Double, timezone: String): Result<SunTimes> =
+        suspendRunCatching { session.api.sunTimes(cameraId, latitude, longitude, timezone) }
 
     fun serverDashboardUrl(): String? = session.currentBaseUrl
 

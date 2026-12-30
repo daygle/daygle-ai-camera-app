@@ -61,7 +61,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * Admins only: the Day and Night profiles cameras choose from. Lists them, and
  * opens one to view (built-in), edit, duplicate or delete, or a blank one to create.
- * A camera opens to choose which of them it uses.
+ * A camera opens to choose which of them it uses and what switches it.
  */
 @Composable
 fun CameraProfilesScreen(
@@ -99,7 +99,11 @@ fun CameraProfilesScreen(
                 state = state,
                 onBack = back,
                 onProfile = viewModel::chooseProfile,
+                onSource = viewModel::chooseSource,
                 onActive = viewModel::chooseActive,
+                onStart = viewModel::chooseStart,
+                onTimezone = viewModel::chooseTimezone,
+                onLocation = viewModel::chooseLocation,
                 onSave = viewModel::saveCamera,
                 onDiscard = viewModel::discard,
                 modifier = modifier,
@@ -197,7 +201,7 @@ private fun ProfileList(
                         title = camera.displayName,
                         subtitle = "Day: ${state.profileName("day", choice.dayProfileId)}\n" +
                             "Night: ${state.profileName("night", choice.nightProfileId)}\n" +
-                            "${choiceLabel(choice.active)} is in use now",
+                            "${choiceLabel(choice.active)} is in use now. ${switchingNote(camera.source)}",
                         onClick = { onOpenCamera(camera) },
                     )
                 }
@@ -227,84 +231,6 @@ private fun ProfileList(
             }
         }
     }
-}
-
-/** The Day and Night profile of one camera, and which is in use. */
-@Composable
-private fun CameraChoicePage(
-    editor: CameraChoiceEditor,
-    state: CameraProfilesUiState,
-    onBack: () -> Unit,
-    onProfile: (String, String?) -> Unit,
-    onActive: (String) -> Unit,
-    onSave: () -> Unit,
-    onDiscard: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    /** `day`, `night` or `active`: the row whose dialog is open. */
-    var editing by remember { mutableStateOf<String?>(null) }
-    val stored = editor.camera.choice
-    when (val row = editing) {
-        null -> Unit
-        "active" -> SelectionDialog(
-            title = "In Use Now",
-            options = listOf("day", "night").map { it to choiceLabel(it) },
-            selectedKey = editor.active,
-            onSelect = onActive,
-            onDismiss = { editing = null },
-        )
-        else -> SelectionDialog(
-            title = "${choiceLabel(row)} Profile",
-            options = state.choices(row, if (row == "night") stored.nightProfileId else stored.dayProfileId),
-            selectedKey = editor.profileId(row),
-            onSelect = { onProfile(row, it) },
-            onDismiss = { editing = null },
-        )
-    }
-    SettingsSubScaffold(
-        title = editor.camera.displayName,
-        onBack = onBack,
-        modifier = modifier,
-        bottomBar = {
-            SaveBar(
-                canSave = editor.changed,
-                canDiscard = editor.changed,
-                saving = state.saving,
-                message = null,
-                error = state.saveError,
-                onSave = onSave,
-                onDiscard = onDiscard,
-            )
-        },
-    ) {
-        SettingsSection(title = "Profiles", icon = Icons.Filled.Videocam) {
-            for (mode in listOf("day", "night")) {
-                SettingsRow(
-                    title = "${choiceLabel(mode)} Profile",
-                    value = state.profileName(mode, editor.profileId(mode)),
-                    enabled = !state.saving,
-                    onClick = { editing = mode },
-                )
-                SettingsDivider()
-            }
-            SettingsRow(
-                title = "In Use Now",
-                subtitle = switchingNote(stored.source),
-                value = choiceLabel(editor.active),
-                enabled = !state.saving,
-                onClick = if (editor.manual) ({ editing = "active" }) else null,
-            )
-        }
-        Note("When a camera switches between day and night is set in the web dashboard.")
-    }
-}
-
-/** What makes a camera change between its Day and Night profile. */
-private fun switchingNote(source: String): String = when (source) {
-    "solar" -> "Switches at sunrise and sunset."
-    "schedule" -> "Switches on a schedule."
-    "onvif" -> "Follows the camera's own night mode."
-    else -> "Switched by hand: it stays on this one until you change it."
 }
 
 private fun CameraProfile.usage(): String = listOfNotNull(
@@ -490,7 +416,7 @@ private fun ProfileFieldRow(
 }
 
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
