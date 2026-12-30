@@ -25,8 +25,8 @@ import com.daygle.aicamera.data.recipientOptions
  * in [selected] that reaches nobody, flagged so it can be unticked. Used by
  * the Alerts screen and the Notifications screen's test push.
  *
- * [offNote] shows under the heading when the channel is switched off for
- * this alert; [emptyNote] when no user can receive on it; [footer] last.
+ * [offNote] shows under the heading when nothing is sent on the channel;
+ * [emptyNote] when no user can receive on it; [footer] last.
  * With [enabled] false the rows are shown but can't be ticked, e.g. while the
  * user list couldn't be loaded offline.
  */

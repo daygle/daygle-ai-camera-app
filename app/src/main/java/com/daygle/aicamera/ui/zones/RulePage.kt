@@ -133,9 +133,9 @@ internal fun RulePage(rule: ZoneRule, enabled: Boolean, onEdit: ((ZonesEditor) -
     }
     Note(
         if (rule.alerts) {
-            "This is emailed or pushed. Choose who gets it under Settings > Alerts, and turn delivery on or off on the web Alerts page."
+            "This is emailed or pushed. Change that, or who gets it, in Settings > Alerts."
         } else {
-            "No email or push is sent for this. Turn that on in the web Alerts page."
+            "No email or push is sent for this. Turn that on in Settings > Alerts, once this is saved."
         },
     )
     if (rule.isObject) {

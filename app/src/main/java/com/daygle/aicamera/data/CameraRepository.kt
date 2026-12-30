@@ -365,6 +365,12 @@ class CameraRepository(
         }
     }
 
+    /** Admin only: the channels the server can't send any alert on, being off or not set up. */
+    suspend fun undeliverableChannels(): Result<Set<RecipientChannel>> = suspendRunCatching {
+        mapOf(RecipientChannel.EMAIL to ServerSettingsGroup.EMAIL, RecipientChannel.PUSH to ServerSettingsGroup.PUSH)
+            .filterNot { (channel, group) -> canDeliver(channel, session.api.extendedServerSettings(group.route)) }.keys
+    }
+
     /**
      * Save the edited alert config. Only the parts that changed are sent: a
      * camera save makes the server re-apply the camera settings.

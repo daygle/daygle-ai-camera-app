@@ -97,13 +97,13 @@ class AlertRecipientsTest {
     @Test
     fun savingChangesOnlyTheRecipientLists() {
         val target = alertTargets(cameras, faceRules)[1]
-        val updated = withRecipients(cameras, target.path, target.source, listOf("user:1"), listOf("user:1", "user:2"))
+        val updated = withAlert(cameras, target.copy(email = listOf("user:1"), push = listOf("user:1", "user:2")))
         val schedule = updated[0].jsonObject["detection"]!!.jsonObject["zones"]!!.jsonArray[0].jsonObject["object_rules"]!!
             .jsonArray[0].jsonObject["alert_schedules"]!!.jsonArray[1].jsonObject
         assertEquals(JsonArray(listOf(JsonPrimitive("user:1"))), schedule["email_recipients"])
         assertEquals(JsonArray(listOf(JsonPrimitive("user:1"), JsonPrimitive("user:2"))), schedule["push_recipients"])
         // Everything else is exactly as read, including fields the app doesn't model.
-        fun stripSchedule(root: JsonArray): JsonArray = withRecipients(root, target.path, target.source, emptyList(), emptyList())
+        fun stripSchedule(root: JsonArray): JsonArray = withAlert(root, target.copy(email = emptyList(), push = emptyList()))
         assertEquals(stripSchedule(cameras), stripSchedule(updated))
         assertEquals(JsonPrimitive("********"), updated[0].jsonObject["password"])
     }
@@ -111,7 +111,7 @@ class AlertRecipientsTest {
     @Test
     fun faceRuleEmailIsSavedAsAString() {
         val target = alertTargets(cameras, faceRules).last()
-        val updated = withRecipients(faceRules, target.path, target.source, listOf("user:1", "a@example.com"), listOf("user:1"))
+        val updated = withAlert(faceRules, target.copy(email = listOf("user:1", "a@example.com"), push = listOf("user:1")))
         val rule = updated[0] as JsonObject
         assertEquals(JsonPrimitive("user:1, a@example.com"), rule["email_recipients"])
         assertEquals(JsonPrimitive("Unknown Person"), rule["name"])
@@ -150,7 +150,7 @@ class AlertRecipientsTest {
 
     @Test
     fun savingCameraOfflineKeepsTheSwitchAndDelay() {
-        val updated = withOfflineRecipients(cameraOffline, listOf("user:1", "old@typed.com"), emptyList())
+        val updated = withOfflineAlert(cameraOffline, cameraOfflineTarget(cameraOffline).copy(email = listOf("user:1", "old@typed.com"), push = emptyList()))
         assertEquals(JsonArray(listOf(JsonPrimitive("user:1"), JsonPrimitive("old@typed.com"))), updated["recipients"])
         assertEquals(JsonArray(emptyList()), updated["push_recipients"])
         assertEquals(JsonPrimitive(true), updated["enabled"])
@@ -166,7 +166,7 @@ class AlertRecipientsTest {
         val target = alertTargets(config, JsonArray(emptyList())).single()
         assertEquals("Person with pet", target.title)
         assertTrue(target.pushOn)
-        val saved = withRecipients(config, target.path, target.source, listOf("user:2"), listOf("user:1"))
+        val saved = withAlert(config, target.copy(email = listOf("user:2")))
         assertEquals(listOf("user:2"), alertTargets(saved, JsonArray(emptyList())).single().email)
     }
 
@@ -221,5 +221,85 @@ class AlertRecipientsTest {
         assertEquals(listOf("0 · Checks No Alerts", "0.65", "1 · Checks Every Alert"), listOf(0.0, 0.65, 1.0).map(::skipAboveValue))
         assertTrue(verifyNote(person).endsWith("Applies to every schedule of this alert."))
         assertFalse(verifyNote(person.copy(schedules = 1)).contains("schedule"))
+    }
+
+    private fun loaded(cameras: JsonArray = this.cameras) = AlertConfig(users, cameras, faceRules, cameraOffline)
+        .let { AlertsUiState(config = it, targets = displayTargets(it)) }
+
+    @Test
+    fun turningAChannelOnChangesOnlyThatSchedule() {
+        val before = alertTargets(cameras, faceRules)
+        val night = before[1]
+        val updated = withAlert(cameras, night.withChannel(RecipientChannel.EMAIL, true))
+        val after = alertTargets(updated, faceRules)
+        assertEquals(before.map { if (it.key == night.key) it.copy(emailOn = true) else it }, after)
+        val face = before.last()
+        val faces = withAlert(faceRules, face.withChannel(RecipientChannel.EMAIL, false).withChannel(RecipientChannel.PUSH, true))
+        assertEquals(listOf(false to true), alertTargets(JsonArray(emptyList()), faces).map { it.emailOn to it.pushOn })
+        assertEquals(JsonPrimitive("a@example.com, user:1"), faces[0].jsonObject["email_recipients"])
+    }
+
+    @Test
+    fun cameraOfflineHasOneSwitchForBoth() {
+        val off = cameraOfflineTarget(cameraOffline).withChannel(RecipientChannel.PUSH, false)
+        assertFalse(off.emailOn || off.pushOn)
+        assertEquals(JsonObject(cameraOffline + ("enabled" to JsonPrimitive(false))), withOfflineAlert(cameraOffline, off))
+    }
+
+    @Test
+    fun switchingAChannelBackIsNoChange() {
+        val state = loaded()
+        val gate = state.targets.first { it.title == "Gate line" }
+        val on = state.withTarget(gate.key) { it.withChannel(RecipientChannel.PUSH, true) }
+        assertTrue(on.dirty)
+        assertFalse(on.withTarget(gate.key) { it.withChannel(RecipientChannel.PUSH, false) }.dirty)
+        // Ticked again, somebody comes last in the list.
+        val day = state.targets.first { it.title == "Person · Schedule 1" }
+        val unticked = state.withTarget(day.key) { it.copy(email = it.email - "user:1") }
+        assertTrue(unticked.dirty)
+        assertFalse(unticked.withTarget(day.key) { it.copy(email = it.email + "user:1") }.dirty)
+    }
+
+    @Test
+    fun saysWhenAnAlertReachesNobody() {
+        val gate = alertTargets(cameras, faceRules).first { it.title == "Gate line" }
+        assertFalse(gate.reachesNobody(RecipientChannel.EMAIL, users))
+        val on = gate.withChannel(RecipientChannel.EMAIL, true).withChannel(RecipientChannel.PUSH, true)
+        assertTrue(on.reachesNobody(RecipientChannel.EMAIL, users))
+        assertTrue(on.copy(email = listOf("user:3", "old@typed.com")).reachesNobody(RecipientChannel.EMAIL, users))
+        assertFalse(on.copy(email = listOf("user:3", "user:2")).reachesNobody(RecipientChannel.EMAIL, users))
+        // Pushes go to the shared topic, unless those ticked have no topic.
+        assertFalse(on.reachesNobody(RecipientChannel.PUSH, users))
+        assertTrue(on.copy(push = listOf("user:2")).reachesNobody(RecipientChannel.PUSH, users))
+        assertFalse(cameraOfflineTarget(cameraOffline).copy(email = emptyList()).reachesNobody(RecipientChannel.EMAIL, users))
+    }
+
+    @Test
+    fun saysWhenTheDetectionOrItsZoneIsOff() {
+        fun inactive(zone: Boolean, rule: Boolean, sound: Boolean) = alertTargets(
+            json.parseToJsonElement(
+                """[{"id": "front", "detection": {"zones": [{"id": "z1", "enabled": $zone, "object_rules": [{"label": "car", "enabled": $rule, "alert_schedules": [{}]}],
+                    "loiter": {"enabled": true}}], "sound": {"enabled": $sound, "rules": [{"class": "bark"}]}}}]""",
+            ).jsonArray,
+            JsonArray(emptyList()),
+        ).map { it.inactive }
+        assertEquals(listOf(false, false, false), inactive(zone = true, rule = true, sound = true))
+        assertEquals(listOf(true, false, true), inactive(zone = true, rule = false, sound = false))
+        assertEquals(listOf(true, true, false), inactive(zone = false, rule = true, sound = true))
+        // Unsaid means on.
+        assertFalse(alertTargets(cameras, faceRules).any { it.inactive })
+    }
+
+    @Test
+    fun warnsWhenTheServerSendsNothingOnAChannel() {
+        fun settings(text: String) = json.parseToJsonElement(text).jsonObject
+        assertTrue(canDeliver(RecipientChannel.EMAIL, settings("""{"enabled": true, "host": "smtp", "from_address": "a@b.c"}""")))
+        assertFalse(canDeliver(RecipientChannel.EMAIL, settings("""{"enabled": true, "host": "smtp", "from_address": ""}""")))
+        assertFalse(canDeliver(RecipientChannel.PUSH, settings("""{"enabled": false, "server_url": "https://ntfy.sh", "topic": "t"}""")))
+        val state = loaded()
+        assertTrue(state.deliveryWarnings.isEmpty())
+        assertTrue(state.copy(undeliverable = setOf(RecipientChannel.PUSH)).deliveryWarnings.single().startsWith("Push delivery is off"))
+        val quiet = state.copy(undeliverable = RecipientChannel.entries.toSet(), targets = state.targets.map { it.copy(emailOn = false, pushOn = false) })
+        assertTrue(quiet.deliveryWarnings.isEmpty())
     }
 }

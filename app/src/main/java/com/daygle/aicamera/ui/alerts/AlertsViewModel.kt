@@ -9,11 +9,11 @@ import com.daygle.aicamera.data.AlertTarget
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.RecipientChannel
 import com.daygle.aicamera.data.alertTargets
+import com.daygle.aicamera.data.displayTargets
 import com.daygle.aicamera.data.serverErrorDetail
-import com.daygle.aicamera.data.toRecipientRefs
 import com.daygle.aicamera.data.withAiVerify
-import com.daygle.aicamera.data.withOfflineRecipients
-import com.daygle.aicamera.data.withRecipients
+import com.daygle.aicamera.data.withAlert
+import com.daygle.aicamera.data.withOfflineAlert
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,12 +29,14 @@ data class AlertsUiState(
     val error: String? = null,
     val config: AlertConfig? = null,
     val targets: List<AlertTarget> = emptyList(),
-    /** Keys of alerts whose recipients changed since the last load or save. */
+    /** Keys of alerts whose delivery or recipients changed since the last load or save. */
     val edited: Set<String> = emptySet(),
     /** Paths of object rules whose AI Verify changed since the last load or save. */
     val verifyEdited: Set<List<Any>> = emptySet(),
     /** Why the vision model's last request failed, when it did. */
     val modelError: String? = null,
+    /** Channels the server can't send any alert on. */
+    val undeliverable: Set<RecipientChannel> = emptySet(),
     val saving: Boolean = false,
     val message: String? = null,
 ) {
@@ -44,6 +46,26 @@ data class AlertsUiState(
     val verifyWarning: String?
         get() = modelError?.takeIf { targets.any { target -> target.verify?.on == true } }
             ?.let { "The vision model is failing ($it), so alerts with AI Verify on are sent unchecked. See Settings > Server Settings > AI Checking & Descriptions." }
+
+    /** Shown while an alert is on for a channel the server sends nothing on. */
+    val deliveryWarnings: List<String>
+        get() = RecipientChannel.entries.filter { channel -> channel in undeliverable && targets.any { it.isOn(channel) } }.map { channel ->
+            val (name, sent) = if (channel == RecipientChannel.EMAIL) "Email" to "emailed" else "Push" to "pushed"
+            "$name delivery is off or not set up on the server, so no alert is $sent. See Settings > Server Settings > $name Delivery."
+        }
+
+    /** With the alert [key] as [change] makes it; back as it was stored, there is nothing to save. */
+    fun withTarget(key: String, change: (AlertTarget) -> AlertTarget): AlertsUiState {
+        val changed = change(targets.firstOrNull { it.key == key } ?: return this)
+        val stored = config?.let(::displayTargets)?.firstOrNull { it.key == key }
+        val same = stored != null && stored.emailOn == changed.emailOn && stored.pushOn == changed.pushOn &&
+            stored.email.toSet() == changed.email.toSet() && stored.push.toSet() == changed.push.toSet()
+        return copy(
+            targets = targets.map { if (it.key == key) changed else it },
+            edited = if (same) edited - key else edited + key,
+            message = null,
+        )
+    }
 
     fun withVerify(verify: AiVerify): AlertsUiState {
         val stored = config?.let { alertTargets(it.cameras, it.faceRules) }.orEmpty().firstNotNullOfOrNull { target -> target.verify?.takeIf { it.path == verify.path } }
@@ -79,7 +101,11 @@ class AlertsViewModel @Inject constructor(
                             AlertsUiState(loading = false, config = config, targets = displayTargets(config))
                         }
                     }
-                    if (config != null) loadModelHealth()
+                    if (config != null) {
+                        loadModelHealth()
+                        // Only warns too.
+                        repository.undeliverableChannels().onSuccess { channels -> _state.update { it.copy(undeliverable = channels) } }
+                    }
                 }
                 .onFailure { error ->
                     _state.update { it.copy(loading = false, error = serverErrorDetail(error) ?: "Couldn't load alerts from the server.") }
@@ -95,21 +121,17 @@ class AlertsViewModel @Inject constructor(
         }
     }
 
-    /** Old typed email addresses that belong to a user show (and save) as that user. */
-    private fun displayTargets(config: AlertConfig): List<AlertTarget> =
-        alertTargets(config.cameras, config.faceRules, config.cameraOffline).map { it.copy(email = toRecipientRefs(it.email, config.users)) }
-
     fun onRecipient(key: String, channel: RecipientChannel, value: String, checked: Boolean) = _state.update { s ->
-        s.copy(
-            targets = s.targets.map { target ->
-                if (target.key != key) return@map target
-                val current = if (channel == RecipientChannel.EMAIL) target.email else target.push
-                val next = if (checked) (current + value).distinct() else current - value
-                if (channel == RecipientChannel.EMAIL) target.copy(email = next) else target.copy(push = next)
-            },
-            edited = s.edited + key,
-            message = null,
-        )
+        s.withTarget(key) { target ->
+            val current = target.recipients(channel)
+            val next = if (checked) (current + value).distinct() else current - value
+            if (channel == RecipientChannel.EMAIL) target.copy(email = next) else target.copy(push = next)
+        }
+    }
+
+    /** Turn emails or pushes of an alert on or off. */
+    fun onChannel(key: String, channel: RecipientChannel, on: Boolean) = _state.update { s ->
+        s.withTarget(key) { it.withChannel(channel, on) }
     }
 
     /** Every schedule of the rule [verify] is on changes with it. */
@@ -129,15 +151,15 @@ class AlertsViewModel @Inject constructor(
         for (target in s.targets.filter { it.key in s.edited }) {
             when (target.source) {
                 AlertSource.CAMERAS -> {
-                    cameras = withRecipients(cameras, target.path, target.source, target.email, target.push)
+                    cameras = withAlert(cameras, target)
                     camerasChanged = true
                 }
                 AlertSource.FACE_RULES -> {
-                    faceRules = withRecipients(faceRules, target.path, target.source, target.email, target.push)
+                    faceRules = withAlert(faceRules, target)
                     faceRulesChanged = true
                 }
                 AlertSource.CAMERA_OFFLINE -> {
-                    cameraOffline = cameraOffline?.let { withOfflineRecipients(it, target.email, target.push) }
+                    cameraOffline = cameraOffline?.let { withOfflineAlert(it, target) }
                     cameraOfflineChanged = true
                 }
             }
