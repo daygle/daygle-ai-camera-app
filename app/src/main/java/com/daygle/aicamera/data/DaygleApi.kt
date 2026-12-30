@@ -12,6 +12,9 @@ import com.daygle.aicamera.data.model.AuthMe
 import com.daygle.aicamera.data.model.BackupRunResponse
 import com.daygle.aicamera.data.model.BackupScheduleResponse
 import com.daygle.aicamera.data.model.CameraHealthResponse
+import com.daygle.aicamera.data.model.CameraModelRequest
+import com.daygle.aicamera.data.model.CameraModelResponse
+import com.daygle.aicamera.data.model.CameraModels
 import com.daygle.aicamera.data.model.CameraProfile
 import com.daygle.aicamera.data.model.CameraProfileRequest
 import com.daygle.aicamera.data.model.CameraProfilesResponse
@@ -415,6 +418,27 @@ interface DaygleApi {
         @Path("id") model: String,
         @Query("imgsz") size: String?,
     ): JsonObject
+
+    /** Admin only. The detection model each camera runs. */
+    @GET("api/camera-models")
+    suspend fun cameraModels(): CameraModels
+
+    /** Admin only. Refused (404) when the server doesn't have the model. */
+    @PUT("api/camera-models/{id}")
+    suspend fun setCameraModel(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") cameraId: String,
+        @Body body: CameraModelRequest,
+    ): CameraModelResponse
+
+    /** Admin only. The camera then runs the server's own detection model. */
+    @DELETE("api/camera-models/{id}")
+    suspend fun clearCameraModel(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") cameraId: String,
+    ): CameraModelResponse
 
     @GET("api/settings/ai/check-model-updates")
     suspend fun checkAiModelUpdates(): ModelUpdateCheck

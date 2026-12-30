@@ -12,6 +12,9 @@ import com.daygle.aicamera.data.model.AuthUser
 import com.daygle.aicamera.data.model.BackupDrive
 import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.model.CameraHealthResponse
+import com.daygle.aicamera.data.model.CameraModel
+import com.daygle.aicamera.data.model.CameraModelRequest
+import com.daygle.aicamera.data.model.CameraModels
 import com.daygle.aicamera.data.model.CameraProfile
 import com.daygle.aicamera.data.model.CameraProfileRequest
 import com.daygle.aicamera.data.model.ConfidenceSuggestion
@@ -509,6 +512,18 @@ class CameraRepository(
 
     /** Admin only: the newest version of each installed detection model. */
     suspend fun checkAiModelUpdates(): Result<ModelUpdateCheck> = suspendRunCatching { session.api.checkAiModelUpdates() }
+
+    /** Admin only: the detection model each camera runs. */
+    suspend fun cameraModels(): Result<CameraModels> = suspendRunCatching { session.api.cameraModels() }
+
+    /** Admin only: have a camera run the model at [path], or with null the server's own. Returns it as stored. */
+    suspend fun setCameraModel(cameraId: String, path: String?): Result<CameraModel> = withCsrf { csrf, origin ->
+        if (path == null) {
+            session.api.clearCameraModel(csrf, origin, cameraId)
+        } else {
+            session.api.setCameraModel(csrf, origin, cameraId, CameraModelRequest(path))
+        }.camera
+    }
 
     /** Return the response so detector reload failures are not mistaken for a successful activation. */
     suspend fun updateServerSettings(group: ServerSettingsGroup, values: JsonObject): Result<JsonObject> = withCsrf { csrf, origin ->
