@@ -26,6 +26,8 @@ import com.daygle.aicamera.data.model.IgnoreAreaSuggestion
 import com.daygle.aicamera.data.model.IgnoredArea
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.LibraryQuery
+import com.daygle.aicamera.data.model.ModelDownloadRequest
+import com.daygle.aicamera.data.model.OllamaPullRequest
 import com.daygle.aicamera.data.model.OllamaStatus
 import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.ProfiledCamera
@@ -465,15 +467,22 @@ class CameraRepository(
     /** Admin only: the model server built into the camera server. */
     suspend fun ollamaStatus(): Result<OllamaStatus> = suspendRunCatching { session.api.ollamaStatus() }
 
+    /** Admin only: have the built-in model server download [model] in the background. */
+    suspend fun pullOllamaModel(model: String): Result<OllamaStatus> =
+        withCsrf { csrf, origin -> session.api.pullOllamaModel(csrf, origin, OllamaPullRequest(model)) }
+
     /** Admin only: the drives connected to the server that backups could go to. */
     suspend fun backupDrives(): Result<List<BackupDrive>> = suspendRunCatching { session.api.backupSchedule(drives = 1).drives }
 
     /** Admin only: make a backup now. Returns how the backups are going. */
     suspend fun runBackup(): Result<JsonObject> = withCsrf { csrf, origin -> session.api.runBackup(csrf, origin).status }
 
-    /** Admin only: the AI models installed on the server. */
-    suspend fun installedAiModels(): Result<List<AiModel>> =
-        suspendRunCatching { session.api.aiModels().filter { it.installed } }
+    /** Admin only: the detection models installed on the server, and those it could download. */
+    suspend fun aiModels(): Result<List<AiModel>> = suspendRunCatching { session.api.aiModels() }
+
+    /** Admin only: install a detection model. The server carries on if the connection is lost. */
+    suspend fun downloadAiModel(model: String, size: String): Result<JsonObject> =
+        withCsrf { csrf, origin -> session.api.downloadAiModel(csrf, origin, ModelDownloadRequest(model, size)) }
 
     /** Return the response so detector reload failures are not mistaken for a successful activation. */
     suspend fun updateServerSettings(group: ServerSettingsGroup, values: JsonObject): Result<JsonObject> = withCsrf { csrf, origin ->

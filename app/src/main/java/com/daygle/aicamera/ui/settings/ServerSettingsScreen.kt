@@ -121,7 +121,16 @@ fun ServerSettingsScreen(
                         else -> Unit
                     }
                 },
-                footer = { if (selected == ServerSettingsGroup.AI_CHECKS) DescribePastSection(state, aiChecks, ai) },
+                footer = {
+                    when (selected) {
+                        ServerSettingsGroup.AI -> DownloadModelsSection(state, viewModel)
+                        ServerSettingsGroup.AI_CHECKS -> {
+                            DownloadVisionModelSection(state, aiChecks, ai)
+                            DescribePastSection(state, aiChecks, ai)
+                        }
+                        else -> Unit
+                    }
+                },
                 onSave = { if (saveWarning(selected, state.values(selected)) != null) confirmation = "save" else viewModel.save(selected) },
                 onDiscard = { viewModel.discard(selected) },
                 modifier = modifier,

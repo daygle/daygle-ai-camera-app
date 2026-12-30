@@ -16,8 +16,10 @@ import okhttp3.JavaNetCookieJar
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
+import okio.BufferedSink
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.io.IOException
@@ -35,6 +37,21 @@ internal fun HttpUrl.origin(): String = newBuilder()
     .username("").password("")
     .encodedPath("/").query(null).fragment(null)
     .build().toString().trimEnd('/')
+
+/**
+ * This request, but not sent again by OkHttp when the connection drops: the
+ * server may still be working on the first one, and would do it all over.
+ */
+internal fun Request.notRepeated(): Request {
+    val original = body ?: return this
+    val once = object : RequestBody() {
+        override fun contentType() = original.contentType()
+        override fun contentLength() = original.contentLength()
+        override fun isOneShot() = true
+        override fun writeTo(sink: BufferedSink) = original.writeTo(sink)
+    }
+    return newBuilder().method(method, once).build()
+}
 
 /**
  * Thrown when Cloudflare Access intercepts a request because the service token
@@ -93,9 +110,13 @@ class SessionManager {
      */
     val httpClient: OkHttpClient = baseClientBuilder()
         .addInterceptor { chain ->
-            // The server answers once the vision model has, for every object in the picture.
-            val slow = chain.request().url.encodedPath.endsWith("/ai-verification/test")
-            (if (slow) chain.withReadTimeout(AI_TEST_TIMEOUT_MINUTES, TimeUnit.MINUTES) else chain).proceed(chain.request())
+            val path = chain.request().url.encodedPath
+            val minutes = SLOW_ANSWERS.entries.firstOrNull { path.endsWith(it.key) }?.value
+            if (minutes == null) {
+                chain.proceed(chain.request())
+            } else {
+                chain.withReadTimeout(minutes, TimeUnit.MINUTES).proceed(chain.request().notRepeated())
+            }
         }
         .addInterceptor(
             AuthInterceptor(
@@ -409,7 +430,12 @@ class SessionManager {
             explicitNulls = false
         }
 
-        private const val AI_TEST_TIMEOUT_MINUTES = 5
+        /** Requests the server only answers once the work is done, and how many minutes to give it. */
+        private val SLOW_ANSWERS = mapOf(
+            // The vision model is asked about every object in the picture.
+            "/ai-verification/test" to 5,
+            "/ai/download-model" to 20,
+        )
 
         private val CSRF_INPUT = Regex(
             """<input\b[^>]*\bname\s*=\s*(?:"csrf_token"|'csrf_token'|csrf_token)[^>]*>""",

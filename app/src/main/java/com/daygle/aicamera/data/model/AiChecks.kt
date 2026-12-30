@@ -90,8 +90,41 @@ data class FalsePositivePurge(
 @Serializable
 data class OllamaStatus(
     @SerialName("openai_url") val url: String = "",
+    val installed: Boolean = false,
+    /** Whether it is running and answers. */
+    val reachable: Boolean = false,
     val models: List<OllamaModel> = emptyList(),
+    @SerialName("suggested_models") val suggested: List<SuggestedModel> = emptyList(),
+    val pull: OllamaPull = OllamaPull(),
 )
+
+@Serializable
+data class SuggestedModel(
+    val name: String,
+    @SerialName("size_gb") val sizeGb: Double = 0.0,
+    /** The graphics memory it needs. */
+    @SerialName("memory_gb") val memoryGb: Double = 0.0,
+    val note: String = "",
+)
+
+/** The model download that is running, or the last one since the server started. */
+@Serializable
+data class OllamaPull(
+    val running: Boolean = false,
+    /** `download` or `update`. */
+    val kind: String = "download",
+    val model: String? = null,
+    /** Bytes so far. */
+    val completed: Long = 0,
+    /** Bytes in all; 0 until known. */
+    val total: Long = 0,
+    /** Null until it has ended. */
+    val ok: Boolean? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class OllamaPullRequest(val model: String)
 
 @Serializable
 data class OllamaModel(

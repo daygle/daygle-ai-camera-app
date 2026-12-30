@@ -286,7 +286,7 @@ class ServerSettingsStateTest {
               "family": "object", "exported_imgsz": 832, "export_size": "832x480", "export_info": {"flexible_input": true}}]
             """,
         )
-        assertEquals(listOf(wide), models.filter { it.installed })
+        assertEquals(listOf(wide.copy(id = "yolo11n", size = JsonPrimitive("832x480"))), models.filter { it.installed })
     }
 
     @Test
@@ -438,7 +438,7 @@ class ServerSettingsStateTest {
 
     @Test
     fun offersTheBuiltInServersModelsOnlyWhileItIsInUse() {
-        val ollama = OllamaStatus("http://127.0.0.1:11434/v1", listOf(OllamaModel("gemma3:4b", 3_300_000_000, true), OllamaModel("llama3:8b", 1, false), OllamaModel("odd", 1)))
+        val ollama = OllamaStatus("http://127.0.0.1:11434/v1", models = listOf(OllamaModel("gemma3:4b", 3_300_000_000, true), OllamaModel("llama3:8b", 1, false), OllamaModel("odd", 1)))
         fun names(state: ServerSettingsUiState) = visionModels(state, ollama).map { it.path }
         assertEquals(listOf("gemma3:4b", "odd"), names(aiChecks()))
         assertEquals(listOf("gemma3:4b", "odd"), names(aiChecks("http://localhost:11434/v1/")))

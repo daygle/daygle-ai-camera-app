@@ -42,6 +42,9 @@ data class ServerSettingsUiState(
     val dashboardUrl: String? = null,
     /** Empty until known, and when the server can't list them: a path can still be entered. */
     val installedModels: List<AiModel> = emptyList(),
+    /** Every model the server could install, whether or not it has it in some size. */
+    val downloadableModels: List<AiModel> = emptyList(),
+    val modelDownload: ModelDownload? = null,
     /** Null until known. */
     val cameras: List<Camera>? = null,
     /** Null until known. */
@@ -179,7 +182,7 @@ class ServerSettingsViewModel @Inject constructor(
         _state.update { it.copy(loading = true, error = null, message = null) }
         // Apart from the settings, which should not wait while the server looks at files and drives.
         viewModelScope.launch {
-            repository.installedAiModels().onSuccess { models -> _state.update { it.copy(installedModels = models) } }
+            repository.aiModels().onSuccess { models -> _state.update { it.withModels(models) } }
         }
         viewModelScope.launch {
             repository.cameras().onSuccess { cameras -> _state.update { it.copy(cameras = cameras) } }
@@ -225,6 +228,46 @@ class ServerSettingsViewModel @Inject constructor(
     fun chooseModel(key: String, model: AiModel) {
         if (_state.value.loading || _state.value.saving != null) return
         _state.update { it.choosing(key, model).copy(error = null, message = null) }
+    }
+
+    /** Install a detection model made for [size]. */
+    fun downloadModel(model: AiModel, size: String) {
+        if (_state.value.loading || _state.value.saving != null || _state.value.modelDownload?.step == DownloadStep.RUNNING) return
+        val download = ModelDownload(model, size)
+        _state.update { it.copy(modelDownload = download) }
+        viewModelScope.launch {
+            repository.downloadAiModel(model.id, size)
+                .onSuccess { finishDownload(download) }
+                .onFailure { cause ->
+                    val next = if (mayStillBeInstalling(cause)) {
+                        download.copy(step = DownloadStep.LOST)
+                    } else {
+                        download.copy(step = DownloadStep.FAILED, error = serverErrorDetail(cause) ?: cause.friendlyMessage())
+                    }
+                    _state.update { it.copy(modelDownload = next) }
+                }
+        }
+    }
+
+    /** See whether a download that lost its connection has finished. A failed look is left for the next one. */
+    suspend fun refreshLostDownload() {
+        val download = _state.value.modelDownload?.takeIf { it.step == DownloadStep.LOST } ?: return
+        val models = repository.aiModels().getOrNull() ?: return
+        if (models.hasSize(download.model.id, download.size)) finishDownload(download)
+    }
+
+    private suspend fun finishDownload(download: ModelDownload) {
+        val models = repository.aiModels().getOrNull()
+        // The server puts a new face model to use itself.
+        val settings = if (download.model.family == "face") repository.extendedServerSettings(ServerSettingsGroup.AI).getOrNull() else null
+        _state.update { state ->
+            // Another may have been started since.
+            val done = if (state.modelDownload?.sameAs(download) == true) state.copy(modelDownload = download.copy(step = DownloadStep.DONE)) else state
+            val read = if (models != null) done.withModels(models) else done
+            if (settings == null) read else read.copy(
+                server = JsonObject(read.server + (ServerSettingsGroup.AI.section to sanitizeSettings(ServerSettingsGroup.AI, settings))),
+            )
+        }
     }
 
     /** Start a backup with the stored settings. */

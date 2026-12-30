@@ -46,7 +46,6 @@ import com.daygle.aicamera.ui.components.SettingsDivider
 import com.daygle.aicamera.ui.components.SettingsRow
 import com.daygle.aicamera.ui.components.SettingsSection
 import com.daygle.aicamera.ui.formatTimestamp
-import com.daygle.aicamera.ui.stats.formatBytes
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.Locale
@@ -147,7 +146,7 @@ private val PAST_PERIODS = listOf(24 to "24 Hours", 72 to "3 Days", 168 to "7 Da
 /** Describes events from before descriptions were turned on. */
 @Composable
 internal fun DescribePastSection(state: ServerSettingsUiState, checks: AiChecksViewModel, ai: AiChecksUiState) {
-    PollWhile(ai.past.running, checks::refreshPast)
+    PollWhile(ai.past.running, poll = checks::refreshPast)
     var choosing by remember { mutableStateOf(false) }
     if (choosing) {
         SelectionDialog<Int?>(
@@ -236,7 +235,7 @@ internal fun visionModels(state: ServerSettingsUiState, ollama: OllamaStatus?): 
     val url = (state.values(ServerSettingsGroup.AI_CHECKS)["server_url"] as? JsonPrimitive)?.content.orEmpty()
     if (ollama == null || address(url) != address(ollama.url)) return emptyList()
     return ollama.models.filter { it.vision != false }
-        .map { AiModel(label = "${it.name} · ${formatBytes(it.size)}", path = it.name, installed = true) }
+        .map { AiModel(label = "${it.name} · ${modelBytes(it.size)}", path = it.name, installed = true) }
 }
 
 /** A list of cameras as a row; none chosen means all of them. */
