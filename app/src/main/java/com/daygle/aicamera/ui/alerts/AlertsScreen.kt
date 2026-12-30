@@ -141,6 +141,7 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
                         onVerify = viewModel::onVerify,
                         onChannel = { channel, on -> viewModel.onChannel(target.key, channel, on) },
                         onWindow = { times -> viewModel.onWindow(target.key, times) },
+                        onListening = { times -> viewModel.onListening(target.key, times) },
                         onCooldown = { seconds -> viewModel.onCooldown(target.key, seconds) },
                         onAddSchedule = { viewModel.onAddSchedule(target.key) },
                         onRemoveSchedule = { viewModel.onRemoveSchedule(target.key) },
@@ -190,6 +191,7 @@ private fun AlertCard(
     onVerify: (AiVerify) -> Unit,
     onChannel: (RecipientChannel, Boolean) -> Unit,
     onWindow: (Pair<String, String>?) -> Unit,
+    onListening: (Pair<String, String>?) -> Unit,
     onCooldown: (Double) -> Unit,
     onAddSchedule: () -> Unit,
     onRemoveSchedule: () -> Unit,
@@ -230,9 +232,13 @@ private fun AlertCard(
         ChannelSection(target, RecipientChannel.PUSH, users, enabled, onChannel, onRecipient)
         if (target.timed && (target.emailOn || target.pushOn)) {
             SettingsDivider()
-            WindowRows("Only at Set Times", windowNote(target), target.window, enabled, onWindow)
+            WindowRows(if (target.isSound) "Only Send at Set Times" else "Only at Set Times", windowNote(target), target.window, enabled, onWindow)
         }
-        // Also without email or push, as it holds back what is recorded too.
+        // These two also without email or push, as they hold back what is recorded too.
+        if (target.isSound) {
+            SettingsDivider()
+            WindowRows("Only Listen at Set Times", listeningNote(target), target.detected, enabled, onListening)
+        }
         target.cooldown?.let { cooldown ->
             SettingsDivider()
             CooldownRow(target, cooldown, enabled, onCooldown)
@@ -398,8 +404,16 @@ private fun windowNote(target: AlertTarget): String = listOfNotNull(
     } else {
         "Sent only between these times, in the time zone of the administrator's web profile."
     },
-    target.detected?.let { (start, end) -> "It is only detected from ${clock(start)} to ${clock(end)}." },
+    // A sound shows these times itself.
+    target.detected?.takeIf { !target.isSound }?.let { (start, end) -> "It is only detected from ${clock(start)} to ${clock(end)}." },
 ).joinToString(" ")
+
+private fun listeningNote(target: AlertTarget): String =
+    if (target.detected == null) {
+        "Listened for all day."
+    } else {
+        "Outside these times it sets off no recording or alert. They are in the time zone of the administrator's web profile."
+    }
 
 /** How long before an alert can go off again. */
 @Composable
@@ -424,7 +438,7 @@ private val AlertTarget.perObject: Boolean get() = path.lastOrNull() == "tripwir
 
 /** The server raises a sound's cooldown to 5 seconds and keeps fractions of one, and stores no more than a day for AI tags. */
 internal fun cooldownField(target: AlertTarget): SettingField {
-    val sound = "sound" in target.path
+    val sound = target.isSound
     return SettingField(
         "cooldown_seconds", "Cooldown", if (sound) FieldKind.DECIMAL else FieldKind.INTEGER, if (sound) 5.0 else 0.0, 86400.0,
         unit = "seconds", zero = if (sound) null else "None",

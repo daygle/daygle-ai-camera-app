@@ -171,6 +171,9 @@ class AlertsViewModel @Inject constructor(
     /** Set when an alert is sent; null for whenever it goes off. */
     fun onWindow(key: String, times: Pair<String, String>?) = _state.update { s -> s.withTarget(key) { it.withWindow(times) } }
 
+    /** Set when a sound is listened for; null for always. */
+    fun onListening(key: String, times: Pair<String, String>?) = _state.update { s -> s.withTarget(key) { it.withListening(times) } }
+
     fun onCooldown(key: String, seconds: Double) = _state.update { s -> s.withTarget(key) { it.copy(cooldown = seconds) } }
 
     /** Every schedule of the rule [verify] is on changes with it. */
