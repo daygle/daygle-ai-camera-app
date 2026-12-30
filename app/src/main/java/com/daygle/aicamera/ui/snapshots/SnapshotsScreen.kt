@@ -104,15 +104,16 @@ import com.daygle.aicamera.ui.components.EmptyState
 import com.daygle.aicamera.ui.components.ErrorState
 import com.daygle.aicamera.ui.components.FalsePositiveButton
 import com.daygle.aicamera.ui.components.InsightChips
+import com.daygle.aicamera.ui.components.ItemColors
 import com.daygle.aicamera.ui.components.LoadingState
-import com.daygle.aicamera.ui.components.SoundColors
 import com.daygle.aicamera.ui.components.ZoomableImage
-import com.daygle.aicamera.ui.components.soundColors
+import com.daygle.aicamera.ui.components.itemColors
+import com.daygle.aicamera.ui.components.labelColorsOn
 import com.daygle.aicamera.ui.events.cameraDisplayName
 import com.daygle.aicamera.ui.events.dateRangeLabel
+import com.daygle.aicamera.ui.events.colorLabel
 import com.daygle.aicamera.ui.events.isMotionEvent
 import com.daygle.aicamera.ui.events.isSoundEvent
-import com.daygle.aicamera.ui.events.soundId
 import com.daygle.aicamera.ui.events.summaryDetections
 import com.daygle.aicamera.ui.formatDetectionSummary
 import com.daygle.aicamera.ui.formatEventLabel
@@ -556,6 +557,9 @@ private fun SnapshotRow(
                     Icon(Icons.Filled.Image, contentDescription = null)
                 }
             }
+            val isSound = isSoundEvent(event)
+            val isMotion = isMotionEvent(event)
+            val colorLabel = remember(event) { event.colorLabel() }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -570,14 +574,12 @@ private fun SnapshotRow(
                         modifier = Modifier.weight(1f)
                     )
                     when {
-                        isSoundEvent(event) -> EventTypeBadge(mode = "Sound", sound = soundColors(remember(event) { event.soundId() }))
-                        isMotionEvent(event) -> EventTypeBadge(mode = "Motion")
+                        isSound -> EventTypeBadge("Sound", itemColors(colorLabel, isSound = true, isMotion = false))
+                        isMotion -> EventTypeBadge("Motion", itemColors(null, isSound = false, isMotion = true))
                     }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val isSound = isSoundEvent(event)
-                    val isMotion = isMotionEvent(event)
                     Icon(
                         when {
                             isSound -> Icons.Filled.GraphicEq
@@ -586,7 +588,9 @@ private fun SnapshotRow(
                         },
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // An object has no badge, so its icon carries the colour.
+                        tint = labelColorsOn(MaterialTheme.colorScheme.surfaceContainerLow)[colorLabel]
+                            ?: MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     val cameraName = remember(event, cameraNames) { event.cameraDisplayName(cameraNames) }
                     Text(
@@ -664,19 +668,9 @@ private fun SnapshotRow(
 }
 
 @Composable
-private fun EventTypeBadge(mode: String, sound: SoundColors = soundColors(null)) {
-    val container = when (mode) {
-        "Sound" -> sound.container
-        "Motion" -> MaterialTheme.colorScheme.secondaryContainer
-        else -> MaterialTheme.colorScheme.primaryContainer
-    }
-    val onContainer = when (mode) {
-        "Sound" -> sound.content
-        "Motion" -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
-    }
+private fun EventTypeBadge(mode: String, colors: ItemColors) {
     Surface(
-        color = container,
+        color = colors.container,
         shape = RoundedCornerShape(50),
     ) {
         Text(
@@ -684,7 +678,7 @@ private fun EventTypeBadge(mode: String, sound: SoundColors = soundColors(null))
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = onContainer,
+            color = colors.content,
         )
     }
 }

@@ -81,6 +81,7 @@ import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.aiTags
 import com.daygle.aicamera.data.model.faceIdentities
 import com.daygle.aicamera.data.model.mergedByLabel
+import com.daygle.aicamera.data.model.objectId
 import com.daygle.aicamera.data.model.soundId
 import com.daygle.aicamera.ui.LifecycleResumeEffect
 import com.daygle.aicamera.ui.LocalUse24Hour
@@ -89,7 +90,7 @@ import com.daygle.aicamera.ui.components.EmptyState
 import com.daygle.aicamera.ui.components.ErrorState
 import com.daygle.aicamera.ui.components.InsightChips
 import com.daygle.aicamera.ui.components.LoadingState
-import com.daygle.aicamera.ui.components.soundColors
+import com.daygle.aicamera.ui.components.itemColors
 import com.daygle.aicamera.ui.events.cameraDisplayName
 import com.daygle.aicamera.ui.events.dateRangeLabel
 import com.daygle.aicamera.ui.formatDetectionSummary
@@ -511,8 +512,12 @@ private fun RecordingRow(
     val isSound = remember(recording) { recording.isSound() }
     val isMotion = remember(recording) { recording.isMotion() }
     val detectionsToShow = remember(recording) { recording.combinedDetections() }
-    val soundColors = soundColors(
-        remember(recording) { soundId(listOf(recording.topLabel) + detectionsToShow.map { it.label } + recording.labels) },
+    val colors = itemColors(
+        remember(recording) {
+            val named = listOf(recording.topLabel) + detectionsToShow.map { it.label } + recording.labels
+            if (isSound) soundId(named) else objectId(named)
+        },
+        isSound, isMotion,
     )
     val aiTags = remember(recording) { recording.aiTags() }
     val faces = remember(recording) { recording.faceIdentities() }
@@ -590,11 +595,7 @@ private fun RecordingRow(
                         .size(48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(
-                            when {
-                                isSound -> soundColors.container
-                                isMotion -> MaterialTheme.colorScheme.secondaryContainer
-                                else -> MaterialTheme.colorScheme.primaryContainer
-                            }
+                            colors.container
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -609,11 +610,7 @@ private fun RecordingRow(
                         },
                         contentDescription = null,
                         tint = if (recording.mediaReady) {
-                            when {
-                                isSound -> soundColors.content
-                                isMotion -> MaterialTheme.colorScheme.onSecondaryContainer
-                                else -> MaterialTheme.colorScheme.onPrimaryContainer
-                            }
+                            colors.content
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                         },

@@ -56,7 +56,7 @@ import com.daygle.aicamera.data.model.faceIdentities
 import com.daygle.aicamera.ui.LocalUse24Hour
 import com.daygle.aicamera.ui.components.AiDescriptionText
 import com.daygle.aicamera.ui.components.InsightChips
-import com.daygle.aicamera.ui.components.soundColors
+import com.daygle.aicamera.ui.components.itemColors
 import com.daygle.aicamera.ui.formatDetectionSummary
 import com.daygle.aicamera.ui.formatEventLabel
 import com.daygle.aicamera.ui.formatTimestamp
@@ -74,8 +74,8 @@ internal fun EventRow(
     val preparing = event.recordingPreparing
     val firstRecordingId = event.playableRecordingId?.takeUnless { preparing }
     val isSound = isSoundEvent(event)
-    val soundColors = soundColors(remember(event) { event.soundId() })
     val isMotion = isMotionEvent(event)
+    val colors = itemColors(remember(event) { event.colorLabel() }, isSound, isMotion)
     val isBehaviour = event.isBehaviourEvent()
 
     val detectionsToShow = remember(event) { event.summaryDetections() }
@@ -189,11 +189,7 @@ internal fun EventRow(
                             .size(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
-                                when {
-                                    isSound -> soundColors.container
-                                    isMotion -> MaterialTheme.colorScheme.secondaryContainer
-                                    else -> MaterialTheme.colorScheme.primaryContainer
-                                }
+                                colors.container
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -205,11 +201,7 @@ internal fun EventRow(
                                 else -> Icons.Filled.NotificationsActive
                             },
                             contentDescription = null,
-                            tint = when {
-                                isSound -> soundColors.content
-                                isMotion -> MaterialTheme.colorScheme.onSecondaryContainer
-                                else -> MaterialTheme.colorScheme.onPrimaryContainer
-                            },
+                            tint = colors.content,
                             modifier = Modifier.size(24.dp),
                         )
                     }

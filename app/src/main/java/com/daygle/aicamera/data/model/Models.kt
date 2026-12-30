@@ -280,6 +280,7 @@ data class TimelineSegmentDto(
     @SerialName("trigger_type") val triggerType: String? = null,
     @SerialName("trigger_label") val triggerLabel: String? = null,
     val labels: List<String> = emptyList(),
+    @SerialName("label_confidences") val labelConfidences: Map<String, Double> = emptyMap(),
     @SerialName("ai_labels") val aiLabels: List<String> = emptyList(),
     // The clip's events, for the AI tags they carry.
     val event: Event? = null,

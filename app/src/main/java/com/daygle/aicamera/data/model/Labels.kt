@@ -22,6 +22,9 @@ fun soundId(labels: Iterable<String?>): String? =
         label?.trim()?.lowercase(Locale.ROOT)?.replace(" ", "_")?.takeIf(SOUND_CLASS_IDS::contains)
     }
 
+/** The first object among [labels] (`person`), as the server keys its colour; null when none is. */
+fun objectId(labels: Iterable<String?>): String? = labels.firstOrNull(::isObjectLabel)?.trim()?.lowercase(Locale.ROOT)
+
 /** Returns true if the label identifies a motion detection. */
 fun isMotionLabel(label: String?): Boolean {
     val normalized = label?.trim()?.lowercase(Locale.ROOT)?.replace(" ", "_") ?: return false

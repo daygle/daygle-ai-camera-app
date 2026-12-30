@@ -10,33 +10,40 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 
-/** The colours chosen on the server by label (`dog_bark`), provided at the app root. */
+/** The colours chosen on the server by label (`person`, `dog_bark`), provided at the app root. */
 val LocalLabelColors = compositionLocalOf<Map<String, Color>> { emptyMap() }
 
-/** What a sound's icon or badge is drawn in. */
+/** What an item's type icon or badge is drawn in. */
 @Immutable
-internal data class SoundColors(val container: Color, val content: Color)
+internal data class ItemColors(val container: Color, val content: Color)
 
-/** The colours for [sound] in a list: a tint of the one chosen for it, or the theme's violet when it has none. */
+/**
+ * The colours for an item called after [label] in a list: a tint of the one
+ * chosen for it, or the theme's colour for its type when it has none.
+ */
 @Composable
-internal fun soundColors(sound: String?): SoundColors {
+internal fun itemColors(label: String?, isSound: Boolean, isMotion: Boolean): ItemColors {
     val scheme = MaterialTheme.colorScheme
-    val chosen = sound?.let { LocalLabelColors.current[it] }
-        ?: return SoundColors(scheme.tertiaryContainer, scheme.onTertiaryContainer)
     val card = scheme.surfaceContainerLow
-    return remember(chosen, card) { tinted(chosen, card) }
+    val chosen = label?.let { LocalLabelColors.current[it] }
+    if (chosen != null) return remember(chosen, card) { tinted(chosen, card) }
+    return when {
+        isSound -> ItemColors(scheme.tertiaryContainer, scheme.onTertiaryContainer)
+        isMotion -> ItemColors(scheme.secondaryContainer, scheme.onSecondaryContainer)
+        else -> ItemColors(scheme.primaryContainer, scheme.onPrimaryContainer)
+    }
 }
 
-/** The colour of a timeline bar by sound, for the sounds that have one of their own. */
+/** The chosen colours by label, for shapes drawn straight on [background] (timeline bars, small icons). */
 @Composable
-internal fun soundBarColors(background: Color): Map<String, Color> {
+internal fun labelColorsOn(background: Color): Map<String, Color> {
     val chosen = LocalLabelColors.current
-    return remember(chosen, background) { chosen.mapValues { (_, color) -> visibleOn(background, color, BAR_CONTRAST) } }
+    return remember(chosen, background) { chosen.mapValues { (_, color) -> visibleOn(background, color, SHAPE_CONTRAST) } }
 }
 
-internal fun tinted(chosen: Color, card: Color): SoundColors {
+internal fun tinted(chosen: Color, card: Color): ItemColors {
     val container = chosen.copy(alpha = TINT).compositeOver(card)
-    return SoundColors(container, visibleOn(container, chosen, TEXT_CONTRAST))
+    return ItemColors(container, visibleOn(container, chosen, TEXT_CONTRAST))
 }
 
 /**
@@ -61,4 +68,4 @@ private const val STEPS = 20
 
 /** The WCAG minimums for text and for graphics. */
 private const val TEXT_CONTRAST = 4.5f
-private const val BAR_CONTRAST = 3f
+private const val SHAPE_CONTRAST = 3f
