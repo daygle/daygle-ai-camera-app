@@ -219,7 +219,7 @@ internal fun ServerSettingsList(
                     SettingsCategoryRow(
                         icon = Icons.Filled.OpenInBrowser,
                         title = "Web Dashboard",
-                        subtitle = if (browserError) "Could not open the browser." else "Cameras, zones, users, restoring backups and server updates",
+                        subtitle = if (browserError) "Could not open the browser." else "Adding cameras, users, restoring backups and server updates",
                         onClick = { browserError = runCatching { uriHandler.openUri(url) }.isFailure },
                     )
                 }
@@ -496,7 +496,7 @@ private fun SettingFieldRow(
     )
 }
 
-/** Edits a value as text. [onUseDefault], if any, clears it back to the server's own setting. */
+/** Edits a value as text. [onUseDefault], if any, clears it, which reads as [defaultLabel]. */
 @Composable
 internal fun ValueDialog(
     field: SettingField,
@@ -504,6 +504,7 @@ internal fun ValueDialog(
     onSet: (String) -> Unit,
     onDismiss: () -> Unit,
     onUseDefault: (() -> Unit)? = null,
+    defaultLabel: String = "Global Default",
 ) {
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(current, TextRange(current.length)))
@@ -515,7 +516,7 @@ internal fun ValueDialog(
             onDismiss()
         }
     }
-    EditDialog(field.label, valid, submit, onDismiss, onUseDefault) { focus ->
+    EditDialog(field.label, valid, submit, onDismiss, onUseDefault, defaultLabel) { focus ->
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -567,6 +568,7 @@ internal fun EditDialog(
     onSet: () -> Unit,
     onDismiss: () -> Unit,
     onUseDefault: (() -> Unit)? = null,
+    defaultLabel: String = "Global Default",
     input: @Composable (FocusRequester) -> Unit,
 ) {
     val focus = remember { FocusRequester() }
@@ -581,7 +583,7 @@ internal fun EditDialog(
                 TextButton(onClick = {
                     onUseDefault()
                     onDismiss()
-                }) { Text("Global Default") }
+                }) { Text(defaultLabel) }
             }
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },

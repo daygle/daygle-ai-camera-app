@@ -354,7 +354,14 @@ data class AlertSchedule(
 
 /** `GET /api/settings/label_groups` (admin only): group name -> member labels. */
 @Serializable
-data class LabelGroups(val groups: Map<String, List<String>> = emptyMap())
+data class LabelGroups(
+    val groups: Map<String, List<String>> = emptyMap(),
+    /** Every object the detection model knows. */
+    @SerialName("available_labels") val availableLabels: List<String> = emptyList(),
+) {
+    /** What a rule can name: the groups, then the objects. */
+    val choices: List<String> get() = (groups.keys.sorted() + availableLabels).distinct()
+}
 
 /** `GET /api/auth/me`: the signed-in user and the session's CSRF token. */
 @Serializable

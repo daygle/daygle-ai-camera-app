@@ -517,6 +517,15 @@ interface DaygleApi {
         @Body body: JsonObject,
     ): ProfiledCamera
 
+    /** Admin only. As [saveProfiledCamera], with the whole camera as raw JSON in return. */
+    @PUT("api/cameras/{id}")
+    suspend fun saveCameraConfig(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") cameraId: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
     /** Admin only. Refused (400) where the sun does not rise or set today. */
     @GET("api/cameras/{id}/profile-schedule-suggestion")
     suspend fun sunTimes(

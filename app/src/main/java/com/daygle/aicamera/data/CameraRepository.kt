@@ -64,6 +64,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import retrofit2.HttpException
+import java.io.IOException
 
 /**
  * Thin domain layer over [SessionManager]/[DaygleApi]. Each call returns a
@@ -562,6 +563,33 @@ class CameraRepository(
     suspend fun saveProfiledCamera(cameraId: String, changes: JsonObject): Result<ProfiledCamera> = withCsrf { csrf, origin ->
         session.api.saveProfiledCamera(csrf, origin, cameraId, changes)
     }
+
+    /** Admin only: every camera with its zones. */
+    suspend fun zonedCameras(): Result<List<ZonedCamera>> = suspendRunCatching { readZonedCameras() }
+
+    private suspend fun readZonedCameras(): List<ZonedCamera> =
+        session.api.camerasConfig().arrayAt("cameras").mapNotNull { (it as? JsonObject)?.let(::zonedCamera) }
+
+    /**
+     * Admin only: save [camera]'s zones as [edited]. A save replaces all of
+     * them, so they are read again first to keep what was changed elsewhere.
+     */
+    suspend fun saveZones(camera: ZonedCamera, edited: List<Zone>): Result<ZoneSave> = withCsrf { csrf, origin ->
+        val current = readZonedCameras().firstOrNull { it.id == camera.id } ?: return@withCsrf ZoneSave.CameraGone
+        val zones = mergeZones(camera.zones, edited, current.zones) ?: return@withCsrf ZoneSave.ChangedElsewhere
+        val saved = try {
+            zonedCamera(session.api.saveCameraConfig(csrf, origin, camera.id, zonesBody(zones)))
+        } catch (lost: IOException) {
+            // The answer got lost, which says nothing about the save: see whether it went through.
+            val after = suspendRunCatching { readZonedCameras() }.getOrNull()?.firstOrNull { it.id == camera.id }
+            if (after == null || !zonesSaved(current.zones, zones, after.zones)) throw lost
+            after
+        }
+        ZoneSave.Saved(saved ?: current.copy(zones = zones))
+    }
+
+    /** Admin only: the objects and groups a zone can detect. */
+    suspend fun detectableLabels(): Result<List<String>> = suspendRunCatching { session.api.labelGroups().choices }
 
     /** Admin only: today's sunrise and sunset at a place, as the server works them out. */
     suspend fun sunTimes(cameraId: String, latitude: Double, longitude: Double, timezone: String): Result<SunTimes> =

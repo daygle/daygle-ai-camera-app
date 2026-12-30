@@ -42,6 +42,7 @@ fun SettingsScreen(
     onOpenServerStats: () -> Unit,
     onOpenServerSettings: () -> Unit,
     onOpenCameraProfiles: () -> Unit,
+    onOpenCameraZones: () -> Unit,
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -142,6 +143,13 @@ fun SettingsScreen(
                     title = "Camera Profiles",
                     subtitle = "Day and night detection settings",
                     onClick = onOpenCameraProfiles
+                )
+                SettingsDivider()
+                SettingsCategoryRow(
+                    icon = Icons.Filled.Crop,
+                    title = "Camera Zones",
+                    subtitle = "Where each camera looks, and for what",
+                    onClick = onOpenCameraZones
                 )
                 SettingsDivider()
                 SettingsCategoryRow(
