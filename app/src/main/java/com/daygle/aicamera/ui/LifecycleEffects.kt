@@ -2,11 +2,14 @@ package com.daygle.aicamera.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 
 /**
  * Invoke [onPause] when the composition's lifecycle owner pauses and [onResume]
@@ -38,3 +41,22 @@ fun LifecycleResumeEffect(onPause: () -> Unit, onResume: () -> Unit) {
         }
     }
 }
+
+/** Calls [poll] every few seconds while [active] and the screen is in front. */
+@Composable
+fun PollWhile(active: Boolean, poll: suspend () -> Unit) {
+    val currentPoll by rememberUpdatedState(poll)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(active, lifecycle) {
+        if (active) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    delay(POLL_MS)
+                    currentPoll()
+                }
+            }
+        }
+    }
+}
+
+private const val POLL_MS = 3_000L

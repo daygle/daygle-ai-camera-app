@@ -92,6 +92,11 @@ class SessionManager {
      * Media3 (recording playback).
      */
     val httpClient: OkHttpClient = baseClientBuilder()
+        .addInterceptor { chain ->
+            // The server answers once the vision model has, for every object in the picture.
+            val slow = chain.request().url.encodedPath.endsWith("/ai-verification/test")
+            (if (slow) chain.withReadTimeout(AI_TEST_TIMEOUT_MINUTES, TimeUnit.MINUTES) else chain).proceed(chain.request())
+        }
         .addInterceptor(
             AuthInterceptor(
                 sessionGeneration = sessionGeneration,
@@ -403,6 +408,8 @@ class SessionManager {
             coerceInputValues = true
             explicitNulls = false
         }
+
+        private const val AI_TEST_TIMEOUT_MINUTES = 5
 
         private val CSRF_INPUT = Regex(
             """<input\b[^>]*\bname\s*=\s*(?:"csrf_token"|'csrf_token'|csrf_token)[^>]*>""",

@@ -1,8 +1,11 @@
 package com.daygle.aicamera.data
 
 import com.daygle.aicamera.data.model.ActivityStats
+import com.daygle.aicamera.data.model.AiCheckStats
 import com.daygle.aicamera.data.model.AiInsightsResponse
 import com.daygle.aicamera.data.model.AiModel
+import com.daygle.aicamera.data.model.AiTestRequest
+import com.daygle.aicamera.data.model.AiTestResult
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthMe
@@ -13,11 +16,16 @@ import com.daygle.aicamera.data.model.CameraProfile
 import com.daygle.aicamera.data.model.CameraProfileRequest
 import com.daygle.aicamera.data.model.CameraProfilesResponse
 import com.daygle.aicamera.data.model.CamerasResponse
+import com.daygle.aicamera.data.model.DescribePastRequest
+import com.daygle.aicamera.data.model.DescribePastStatus
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
+import com.daygle.aicamera.data.model.FalsePositivePurge
+import com.daygle.aicamera.data.model.FalsePositiveStats
 import com.daygle.aicamera.data.model.IgnoreAreaRequest
 import com.daygle.aicamera.data.model.LabelGroups
 import com.daygle.aicamera.data.model.LibraryFacets
+import com.daygle.aicamera.data.model.OllamaStatus
 import com.daygle.aicamera.data.model.OverlayBoxColors
 import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.ProfiledCamera
@@ -307,6 +315,45 @@ interface DaygleApi {
         @Header("X-CSRF-Token") csrfToken: String,
         @Header("Origin") origin: String,
     ): BackupRunResponse
+
+    /** Admin only. */
+    @GET("api/settings/ai-verification/stats")
+    suspend fun aiCheckStats(): AiCheckStats
+
+    /** Admin only. Asks the model about the latest event, which can take minutes. */
+    @POST("api/settings/ai-verification/test")
+    suspend fun testAiChecks(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: AiTestRequest,
+    ): AiTestResult
+
+    /** Admin only. */
+    @GET("api/settings/ai-verification/describe-backfill")
+    suspend fun describePastStatus(): DescribePastStatus
+
+    /** Admin only. Describes past events in the background. */
+    @POST("api/settings/ai-verification/describe-backfill")
+    suspend fun describePast(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: DescribePastRequest,
+    ): DescribePastStatus
+
+    /** Admin only. */
+    @GET("api/settings/false-positives/stats")
+    suspend fun falsePositiveStats(): FalsePositiveStats
+
+    /** Admin only. Deletes the false positives that are old enough, for good. */
+    @POST("api/settings/false-positives/purge")
+    suspend fun purgeFalsePositives(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+    ): FalsePositivePurge
+
+    /** Admin only. */
+    @GET("api/settings/ollama")
+    suspend fun ollamaStatus(): OllamaStatus
 
     @PUT("api/settings/{section}")
     suspend fun saveExtendedServerSettings(

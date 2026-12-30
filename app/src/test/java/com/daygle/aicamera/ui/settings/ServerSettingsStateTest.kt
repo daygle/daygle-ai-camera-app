@@ -7,6 +7,11 @@ import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.data.model.AiModelExport
 import com.daygle.aicamera.data.model.BackupDrive
 import com.daygle.aicamera.data.model.BackupScheduleResponse
+import com.daygle.aicamera.data.model.Camera
+import com.daygle.aicamera.data.model.DescribePastStatus
+import com.daygle.aicamera.data.model.FalsePositiveStats
+import com.daygle.aicamera.data.model.OllamaModel
+import com.daygle.aicamera.data.model.OllamaStatus
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -397,5 +402,81 @@ class ServerSettingsStateTest {
         val edited = state.drafted(CAMERA_OFFLINE, "offline_delay_minutes", JsonPrimitive("10"))
         assertEquals(JsonObject(mapOf("offline_delay_minutes" to JsonPrimitive(10L))), edited.payload(CAMERA_OFFLINE))
         assertEquals("Invalid Offline Delay.", validateServerSettings(CAMERA_OFFLINE, state.drafted(CAMERA_OFFLINE, "offline_delay_minutes", JsonPrimitive("61")).values(CAMERA_OFFLINE)))
+    }
+
+    @Test
+    fun theModelServersKeyIsNeverKept() {
+        val read = JsonObject(mapOf("server_url" to JsonPrimitive("http://127.0.0.1:11434/v1"), "api_key" to JsonPrimitive("hidden"), "focus_crop" to JsonPrimitive(true)))
+        assertEquals(setOf("server_url"), sanitizeSettings(AI_CHECKS, read).keys)
+    }
+
+    @Test
+    fun onlySavingWithPurgingOnIsConfirmedFirst() {
+        fun warning(purge: Boolean) = saveWarning(FALSE_POSITIVES, JsonObject(mapOf("purge_enabled" to JsonPrimitive(purge))))
+        assertNull(warning(false))
+        assertTrue(warning(true).orEmpty().contains("can't be recovered"))
+        assertEquals(CAMERA_OFFLINE.warning, saveWarning(CAMERA_OFFLINE, JsonObject(emptyMap())))
+    }
+
+    private fun aiChecks(url: String = "http://127.0.0.1:11434/v1", vararg cameras: String) = ServerSettingsUiState(
+        server = JsonObject(mapOf(AI_CHECKS.section to JsonObject(mapOf(
+            "server_url" to JsonPrimitive(url), "camera_ids" to JsonArray(cameras.map(::JsonPrimitive)),
+        )))),
+    )
+
+    @Test
+    fun choosingCamerasIsAChangeOnlyWhenTheyDiffer() {
+        val state = aiChecks(cameras = arrayOf("front", "yard"))
+        assertFalse(state.drafted(AI_CHECKS, "camera_ids", JsonPrimitive("yard,front")).dirty(AI_CHECKS))
+        val none = state.drafted(AI_CHECKS, "camera_ids", JsonPrimitive(""))
+        assertEquals(JsonArray(emptyList()), none.payload(AI_CHECKS)["camera_ids"])
+        assertEquals(JsonArray(listOf(JsonPrimitive("yard"))), state.drafted(AI_CHECKS, "camera_ids", JsonPrimitive("yard")).payload(AI_CHECKS)["camera_ids"])
+        val cameras = listOf(Camera("front", "Front Door"))
+        assertEquals("All Cameras", cameraNames(emptyList(), cameras))
+        assertEquals("Front Door, yard", cameraNames(listOf("front", "yard"), cameras))
+    }
+
+    @Test
+    fun offersTheBuiltInServersModelsOnlyWhileItIsInUse() {
+        val ollama = OllamaStatus("http://127.0.0.1:11434/v1", listOf(OllamaModel("gemma3:4b", 3_300_000_000, true), OllamaModel("llama3:8b", 1, false), OllamaModel("odd", 1)))
+        fun names(state: ServerSettingsUiState) = visionModels(state, ollama).map { it.path }
+        assertEquals(listOf("gemma3:4b", "odd"), names(aiChecks()))
+        assertEquals(listOf("gemma3:4b", "odd"), names(aiChecks("http://localhost:11434/v1/")))
+        assertEquals(emptyList<String>(), names(aiChecks("http://10.0.0.9:11434/v1")))
+        assertEquals(emptyList<AiModel>(), visionModels(aiChecks(), null))
+    }
+
+    private inline fun <reified T> parse(json: String): T = SessionManager.json.decodeFromString(json)
+
+    @Test
+    fun saysWhatTheModelMadeOfTheLatestEvent() {
+        assertEquals(
+            "Event 7 in 2.4 s. Person: confirmed (a man at the door); Cat: not there; Dog: error (timed out); Bird: unsure, so the alert would be sent.",
+            describeTest(parse("""{"event_id":7,"latency_ms":2412,"model_listed":true,"verification":{"status":"confirmed","labels":{
+                "person":{"present":true,"reason":"a man at the door"},"cat":{"present":false,"reason":""},
+                "dog":{"error":"timed out"},"bird":{"present":null,"unsure":true,"reason":""}}}}""")),
+        )
+        assertEquals(
+            "The model answered in 0.5 s. No event yet. The server doesn't list this model: check its name.",
+            describeTest(parse("""{"latency_ms":500,"model_listed":false,"message":"No event yet."}""")),
+        )
+    }
+
+    @Test
+    fun saysHowTheModelIsDoing() {
+        fun note(json: String) = modelNote(parse(json)) { "today" }
+        assertEquals("Last answered today · 1.5 s per check", note("""{"avg_latency_ms":1500.0,"health":{"state":"ok","last_success_at":"x"}}"""))
+        assertEquals("connection refused · today", note("""{"avg_latency_ms":null,"health":{"state":"error","last_error":"connection refused","last_error_at":"x"}}"""))
+        assertEquals("Nothing was asked since the server started.", note("""{"health":{"state":"unknown"}}"""))
+    }
+
+    @Test
+    fun saysHowPastEventsAndPurgesAreGoing() {
+        assertNull(pastNote(DescribePastStatus()))
+        assertEquals("Describing… 3 of 9 done", pastNote(DescribePastStatus(running = true, total = 9, done = 2, failed = 1)))
+        assertEquals("Finished: 8 described, 1 failed", pastNote(DescribePastStatus(total = 9, done = 8, failed = 1, finishedAt = "x")))
+        assertEquals("Nothing to describe in that period.", pastNote(DescribePastStatus(finishedAt = "x")))
+        assertEquals("1 recording with its events, and 2 other events", purgeable(FalsePositiveStats(purgeableRecordings = 1, purgeableEvents = 2)))
+        assertNull(purgeable(FalsePositiveStats()))
     }
 }

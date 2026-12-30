@@ -2,8 +2,11 @@ package com.daygle.aicamera.data
 
 import android.util.Log
 import com.daygle.aicamera.data.model.ActivityStats
+import com.daygle.aicamera.data.model.AiCheckStats
 import com.daygle.aicamera.data.model.AiInsightsResponse
 import com.daygle.aicamera.data.model.AiModel
+import com.daygle.aicamera.data.model.AiTestRequest
+import com.daygle.aicamera.data.model.AiTestResult
 import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthUser
 import com.daygle.aicamera.data.model.BackupDrive
@@ -12,13 +15,18 @@ import com.daygle.aicamera.data.model.CameraHealthResponse
 import com.daygle.aicamera.data.model.CameraProfile
 import com.daygle.aicamera.data.model.CameraProfileRequest
 import com.daygle.aicamera.data.model.ConfidenceSuggestion
+import com.daygle.aicamera.data.model.DescribePastRequest
+import com.daygle.aicamera.data.model.DescribePastStatus
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
+import com.daygle.aicamera.data.model.FalsePositivePurge
+import com.daygle.aicamera.data.model.FalsePositiveStats
 import com.daygle.aicamera.data.model.IgnoreAreaRequest
 import com.daygle.aicamera.data.model.IgnoreAreaSuggestion
 import com.daygle.aicamera.data.model.IgnoredArea
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.LibraryQuery
+import com.daygle.aicamera.data.model.OllamaStatus
 import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.ProfiledCamera
 import com.daygle.aicamera.data.model.PushSettings
@@ -435,6 +443,28 @@ class CameraRepository(
         }
     }
 
+    /** Admin only: how the vision model has been doing lately. */
+    suspend fun aiCheckStats(): Result<AiCheckStats> = suspendRunCatching { session.api.aiCheckStats() }
+
+    /** Admin only: ask the vision model about the latest event, with [changes] to the stored settings. */
+    suspend fun testAiChecks(changes: JsonObject): Result<AiTestResult> =
+        withCsrf { csrf, origin -> session.api.testAiChecks(csrf, origin, AiTestRequest(changes)) }
+
+    suspend fun describePastStatus(): Result<DescribePastStatus> = suspendRunCatching { session.api.describePastStatus() }
+
+    /** Admin only: have the vision model describe the events of the last [hours]. */
+    suspend fun describePast(hours: Int): Result<DescribePastStatus> =
+        withCsrf { csrf, origin -> session.api.describePast(csrf, origin, DescribePastRequest(hours)) }
+
+    suspend fun falsePositiveStats(): Result<FalsePositiveStats> = suspendRunCatching { session.api.falsePositiveStats() }
+
+    /** Admin only: delete the false positives that are old enough, for good. */
+    suspend fun purgeFalsePositives(): Result<FalsePositivePurge> =
+        withCsrf { csrf, origin -> session.api.purgeFalsePositives(csrf, origin) }
+
+    /** Admin only: the model server built into the camera server. */
+    suspend fun ollamaStatus(): Result<OllamaStatus> = suspendRunCatching { session.api.ollamaStatus() }
+
     /** Admin only: the drives connected to the server that backups could go to. */
     suspend fun backupDrives(): Result<List<BackupDrive>> = suspendRunCatching { session.api.backupSchedule(drives = 1).drives }
 
@@ -544,6 +574,8 @@ enum class ServerSettingsGroup(val section: String, val route: String, val separ
     AUTH("auth", "system/auth"),
     TUNNEL("cloudflare_tunnel", "system/cloudflare-tunnel"),
     AI("ai", "ai", true),
+    AI_CHECKS("ai_verification", "ai-verification", true),
+    FALSE_POSITIVES("false_positives", "false-positives", true),
     FACE_RECOGNITION("face_recognition", "face-recognition", true),
     PUSH("alert_push", "alert-push", true),
     EMAIL("alert_email", "alert-email", true),

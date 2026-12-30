@@ -8,6 +8,7 @@ import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.data.model.BackupDrive
 import com.daygle.aicamera.data.model.BackupStatus
+import com.daygle.aicamera.data.model.Camera
 import com.daygle.aicamera.data.serverErrorDetail
 import com.daygle.aicamera.ui.friendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -42,6 +43,8 @@ data class ServerSettingsUiState(
     /** Empty until known, and when the server can't list them: a path can still be entered. */
     val installedModels: List<AiModel> = emptyList(),
     /** Null until known. */
+    val cameras: List<Camera>? = null,
+    /** Null until known. */
     val backupDrives: List<BackupDrive>? = null,
     /** Why the drives could not be listed. */
     val backupDrivesError: String? = null,
@@ -68,6 +71,8 @@ data class ServerSettingsUiState(
     internal fun changes(group: ServerSettingsGroup, field: SettingField, value: JsonPrimitive): Boolean {
         if (field.kind == FieldKind.SECRET) return value.content.isNotEmpty()
         val stored = baseline(group)[field.key] ?: return true
+        // No list here depends on its order.
+        if (field.kind == FieldKind.LIST) return field.entries(value).toSet() != field.entries(stored).toSet()
         return field.parse(value) == null || field.parse(value) != field.parse(stored)
     }
 
@@ -175,6 +180,9 @@ class ServerSettingsViewModel @Inject constructor(
         // Apart from the settings, which should not wait while the server looks at files and drives.
         viewModelScope.launch {
             repository.installedAiModels().onSuccess { models -> _state.update { it.copy(installedModels = models) } }
+        }
+        viewModelScope.launch {
+            repository.cameras().onSuccess { cameras -> _state.update { it.copy(cameras = cameras) } }
         }
         viewModelScope.launch {
             repository.backupDrives()
