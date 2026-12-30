@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -23,9 +24,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,16 +39,21 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daygle.aicamera.data.AiVerify
+import com.daygle.aicamera.data.AlertConfig
+import com.daygle.aicamera.data.AlertPlace
 import com.daygle.aicamera.data.AlertSource
 import com.daygle.aicamera.data.AlertTarget
 import com.daygle.aicamera.data.RecipientChannel
+import com.daygle.aicamera.data.hasPersonAlert
 import com.daygle.aicamera.data.model.AppUser
+import com.daygle.aicamera.data.model.EnrolledPerson
 import com.daygle.aicamera.ui.components.RecipientPicker
 import com.daygle.aicamera.ui.components.SettingsDivider
 import com.daygle.aicamera.ui.components.SettingsRow
 import com.daygle.aicamera.ui.components.SettingsSection
 import com.daygle.aicamera.ui.components.SettingsSwitchRow
 import com.daygle.aicamera.ui.settings.FieldKind
+import com.daygle.aicamera.ui.settings.SelectionDialog
 import com.daygle.aicamera.ui.settings.SettingField
 import com.daygle.aicamera.ui.settings.ValueDialog
 import com.daygle.aicamera.ui.settings.WindowRows
@@ -57,13 +66,20 @@ import kotlinx.serialization.json.JsonPrimitive
  * Admins only: turn each alert's emails and pushes on or off, pick who gets
  * them with the same user picker as the server's web Alerts page, and set
  * when they are sent, on how many schedules, how soon they can go off again
- * and which ones the vision model checks first. Adding alerts for people stays
- * on the web Alerts page.
+ * and which ones the vision model checks first. Alerts for recognized and
+ * unknown people are added and removed here too.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val list = rememberLazyListState()
+    // A new alert goes last, after the warnings and the others.
+    var shown by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(state.added) {
+        if (state.added > shown) list.animateScrollToItem(state.targets.size)
+        shown = state.added
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -101,8 +117,9 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
             state.loading -> Centered(padding) { CircularProgressIndicator() }
             state.notAdmin -> Notice(padding, "Only administrators can change alerts.")
             state.error != null -> Notice(padding, state.error.orEmpty(), retry = viewModel::load)
-            state.targets.isEmpty() -> Notice(padding, "No alerts are set up yet. Choose what to detect in Settings > Camera Zones, or on the server's Sounds and Alerts pages.")
+            state.targets.isEmpty() && state.places.isEmpty() -> Notice(padding, "No alerts are set up yet. Choose what to detect in Settings > Camera Zones, or on the server's Sounds and Alerts pages.")
             else -> LazyColumn(
+                state = list,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -110,7 +127,7 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
                 // Always there, so a warning that comes in after the list isn't added above what is on screen.
                 item(key = "warning") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (state.deliveryWarnings + listOfNotNull(state.verifyWarning)).forEach {
+                        (state.deliveryWarnings + listOfNotNull(state.verifyWarning, state.recognitionWarning)).forEach {
                             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -127,8 +144,14 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
                         onCooldown = { seconds -> viewModel.onCooldown(target.key, seconds) },
                         onAddSchedule = { viewModel.onAddSchedule(target.key) },
                         onRemoveSchedule = { viewModel.onRemoveSchedule(target.key) },
+                        onRemovePerson = { viewModel.onRemovePerson(target.key) },
                         onRecipient = { channel, value, checked -> viewModel.onRecipient(target.key, channel, value, checked) },
                     )
+                }
+                if (state.places.isNotEmpty()) {
+                    item(key = "people") {
+                        AddPersonCard(state.places, state.config, enabled = !state.saving, onAdd = viewModel::onAddPerson)
+                    }
                 }
             }
         }
@@ -170,6 +193,7 @@ private fun AlertCard(
     onCooldown: (Double) -> Unit,
     onAddSchedule: () -> Unit,
     onRemoveSchedule: () -> Unit,
+    onRemovePerson: () -> Unit,
     onRecipient: (RecipientChannel, String, Boolean) -> Unit,
 ) {
     // One switch for both channels, and with nobody ticked its emails go to the From address.
@@ -181,6 +205,12 @@ private fun AlertCard(
             if (target.inactive) {
                 Text(
                     "Detection is turned off here, so no alerts are sent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else if (target.facesOff) {
+                Text(
+                    "This zone doesn't detect faces, so this alert may never be sent. Turn on Faces for it in Settings > Camera Zones.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -221,9 +251,19 @@ private fun AlertCard(
                 SkipAboveRow(verify, enabled, onVerify)
             }
         }
+        if (target.source == AlertSource.FACE_RULES) {
+            SettingsDivider()
+            RemoveRow(
+                "Remove Alert", "Remove This Alert?", "${target.title} for ${target.scope} is no longer sent, once you save.",
+                target, enabled, onRemovePerson,
+            )
+        }
         if (target.schedules > 1) {
             SettingsDivider()
-            RemoveScheduleRow(target, enabled, onRemoveSchedule)
+            RemoveRow(
+                "Remove Schedule", "Remove This Schedule?", "${target.title} for ${target.scope} is no longer sent, once you save. Other schedules stay.",
+                target, enabled, onRemoveSchedule,
+            )
         }
         if (target.lastSchedule) {
             SettingsDivider()
@@ -237,20 +277,63 @@ private fun AlertCard(
     }
 }
 
+/** Pick a zone, then who in it to be told about. */
 @Composable
-private fun RemoveScheduleRow(target: AlertTarget, enabled: Boolean, onRemove: () -> Unit) {
+private fun AddPersonCard(places: List<AlertPlace>, config: AlertConfig?, enabled: Boolean, onAdd: (AlertPlace, EnrolledPerson?) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    var place by remember { mutableStateOf<AlertPlace?>(null) }
+    if (choosing) {
+        val notes = places.filter { it.off || !it.faces }.associateWith { if (it.off) "Turned off" else "Doesn't detect faces" }
+        SelectionDialog(
+            title = "Which Zone?",
+            options = places.map { it to "${it.camera} · ${it.zone}" },
+            selectedKey = null,
+            onSelect = { place = it },
+            onDismiss = { choosing = false },
+            notes = notes,
+        )
+    }
+    place?.let { chosen ->
+        val people = config?.people.orEmpty()
+        // Unknown people have no id, and ids start at 1.
+        val options = listOf(0 to "Unknown Person") + people.map { it.id to it.name }
+        SelectionDialog(
+            title = "Who?",
+            options = options,
+            selectedKey = null,
+            onSelect = { id -> onAdd(chosen, people.firstOrNull { it.id == id }) },
+            onDismiss = { place = null },
+            unavailable = options.map { it.first }
+                .filter { id -> config != null && hasPersonAlert(config.faceRules, chosen, people.firstOrNull { it.id == id }) }
+                .associateWith { "Already has an alert here" },
+            notes = mapOf(0 to "Anyone the server doesn't recognize") + people.filter { it.faceCount == 0 }.associate { it.id to "No photos of their face yet" },
+        )
+    }
+    SettingsSection(title = "People") {
+        SettingsRow(
+            title = "Add Alert for a Person",
+            subtitle = "For someone the server recognizes, or anyone it doesn't. People are enrolled on the server's Face Recognition page.",
+            enabled = enabled,
+            onClick = { if (places.size == 1) place = places.single() else choosing = true },
+        )
+    }
+}
+
+/** Asks first, unless nothing has been set on [target] yet. */
+@Composable
+private fun RemoveRow(title: String, question: String, text: String, target: AlertTarget, enabled: Boolean, onRemove: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
         ConfirmDialog(
-            title = "Remove This Schedule?",
-            text = "${target.title} for ${target.scope} is no longer sent, once you save. Other schedules stay.",
+            title = question,
+            text = text,
             action = "Remove",
             onConfirm = onRemove,
             onDismiss = { confirm = false },
         )
     }
     SettingsRow(
-        title = "Remove Schedule",
+        title = title,
         destructive = true,
         enabled = enabled,
         onClick = { if (target.blank) onRemove() else confirm = true },

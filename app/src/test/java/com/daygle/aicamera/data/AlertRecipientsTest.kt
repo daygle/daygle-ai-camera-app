@@ -1,6 +1,7 @@
 package com.daygle.aicamera.data
 
 import com.daygle.aicamera.data.model.AppUser
+import com.daygle.aicamera.data.model.EnrolledPerson
 import com.daygle.aicamera.ui.alerts.AlertsUiState
 import com.daygle.aicamera.ui.alerts.cooldownField
 import com.daygle.aicamera.ui.alerts.skipAboveValue
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -409,5 +411,89 @@ class AlertRecipientsTest {
         assertEquals(setOf(AlertSource.FACE_RULES), state.withTarget(face.key) { it.withChannel(RecipientChannel.PUSH, true) }.changed)
         val offline = state.targets.first()
         assertEquals(setOf(AlertSource.CAMERA_OFFLINE), state.withTarget(offline.key) { it.withChannel(RecipientChannel.PUSH, false) }.changed)
+    }
+
+    private val alice = EnrolledPerson(7, "Alice", faceCount = 3)
+
+    private fun camera(id: String, zones: String, labels: String = "[]"): String =
+        """{"id": "$id", "name": "$id cam", "detection": {"object_labels": $labels, "zones": [$zones]}}"""
+
+    private fun zone(id: String, rules: String, more: String = ""): String = """{"id": "$id", "name": "$id zone", "object_rules": [$rules]$more}"""
+
+    private fun places(vararg cameras: String) = alertPlaces(json.parseToJsonElement(cameras.joinToString(",", "[", "]")).jsonArray)
+
+    @Test
+    fun zonesThatDontDetectFacesAreTold() {
+        val face = """{"label": "face"}"""
+        val person = """{"label": "person"}"""
+        // One zone with faces keeps the server from looking for them in the others.
+        assertEquals(listOf(true, false, false), places(camera("a", listOf(zone("1", face), zone("2", person), zone("3", "")).joinToString())).map { it.faces })
+        // Without any, only a zone that isn't limited to other objects lets them through.
+        val limited = zone("2", person, """, "object_labels": ["person"]""")
+        assertEquals(listOf(true, false), places(camera("a", zone("1", "") + "," + limited)).map { it.faces })
+        assertEquals(listOf(false), places(camera("a", zone("1", ""), labels = """["car"]""")).map { it.faces })
+        assertEquals(listOf(false), places(camera("a", zone("1", "", """, "monitor_objects": false"""))).map { it.faces })
+        // A rule or zone that is off counts for nothing.
+        val off = zone("1", face, """, "enabled": false""")
+        assertEquals(listOf(true to true, false to true), places(camera("a", off + "," + zone("2", ""))).map { it.off to it.faces })
+        assertEquals(listOf(false), places(camera("a", zone("1", """{"label": "face", "enabled": false}""", """, "object_labels": ["car"]"""))).map { it.faces })
+    }
+
+    @Test
+    fun addedPersonAlertStartsBlankAndIsSavedAlone() {
+        val state = loaded().let { it.copy(stored = it.stored!!.copy(people = listOf(alice)), config = it.config!!.copy(people = listOf(alice))) }
+        val place = state.places.single { it.zoneId == "z1" }
+        val added = state.withPerson(place, alice)
+        val target = added.targets.last()
+        assertEquals("Person · Alice", target.title)
+        assertEquals("Front · Driveway", target.scope)
+        assertTrue(target.blank)
+        assertEquals(setOf(AlertSource.FACE_RULES), added.changed)
+        assertEquals(1, added.added)
+        val rule = added.config!!.faceRules.last().jsonObject
+        assertEquals(listOf("zone:z1:person:7", "7", "front", "z1", ""), listOf("id", "person_id", "camera_id", "zone_id", "email_recipients").map { (rule[it] as JsonPrimitive).content })
+        // One alert for a person in a zone, and taken away again nothing is left to save.
+        assertEquals(added, added.withPerson(place, alice))
+        assertFalse(added.withoutPerson(target.key).dirty)
+        // Unknown people have one here already.
+        assertEquals(state, state.withPerson(place, null))
+        assertTrue(state.withoutPerson(state.targets.last().key).withPerson(place, null).targets.last().blank)
+    }
+
+    @Test
+    fun peopleOfTheSameNameAreToldApart() {
+        val state = loaded().let { it.copy(config = it.config!!.copy(people = listOf(alice))) }
+        val place = state.places.first()
+        val stored = state.withPerson(place, alice).let { it.copy(stored = it.config) }
+        assertFalse(stored.dirty)
+        assertTrue(stored.withoutPerson(stored.targets.last().key).withPerson(place, alice.copy(id = 8)).dirty)
+    }
+
+    @Test
+    fun personAlertsAreMatchedAsTheServerDoes() {
+        val place = places(camera("a", zone("1", ""))).single()
+        fun rules(vararg rules: String) = json.parseToJsonElement(rules.joinToString(",", "[", "]")).jsonArray
+        // One for every camera covers this zone; one elsewhere doesn't.
+        assertTrue(hasPersonAlert(rules("""{"id": "x", "person_id": 7}"""), place, alice))
+        assertFalse(hasPersonAlert(rules("""{"id": "x", "person_id": "7", "camera_id": "b"}"""), place, alice))
+        assertFalse(hasPersonAlert(rules("""{"id": "x", "person_id": "7", "camera_id": "a", "zone_id": "2"}"""), place, alice))
+        // The id alone makes an alert one for unknown people.
+        val mixed = rules("""{"id": "_unknown:a:1", "person_id": "7", "camera_id": "a", "zone_id": "1"}""")
+        assertFalse(hasPersonAlert(mixed, place, alice))
+        assertTrue(hasPersonAlert(mixed, place, null))
+        assertTrue(hasPersonAlert(rules("""{"id": "_unknown"}"""), place, null))
+        // The server drops an alert whose id is taken.
+        val taken = rules("""{"id": "zone:1:person:7", "person_id": "9", "camera_id": "b", "zone_id": "1"}""")
+        assertEquals(JsonPrimitive("zone:1:person:7-2"), withPersonAlert(taken, place, alice).last().jsonObject["id"])
+    }
+
+    @Test
+    fun recognitionWarningOnlyWhenAPersonAlertIsSent() {
+        val state = loaded().copy(recognitionOff = true)
+        assertNotNull(state.recognitionWarning)
+        assertNull(state.copy(recognitionOff = false).recognitionWarning)
+        assertNull(state.withoutPerson(state.targets.last().key).recognitionWarning)
+        fun settings(enabled: Boolean, loaded: Boolean) = JsonObject(mapOf("enabled" to JsonPrimitive(enabled), "model_loaded" to JsonPrimitive(loaded)))
+        assertEquals(listOf(true, false, false), listOf(true to true, true to false, false to true).map { (on, model) -> canRecognize(settings(on, model)) })
     }
 }

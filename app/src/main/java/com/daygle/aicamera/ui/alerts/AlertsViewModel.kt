@@ -4,14 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.AiVerify
 import com.daygle.aicamera.data.AlertConfig
+import com.daygle.aicamera.data.AlertPlace
 import com.daygle.aicamera.data.AlertSource
 import com.daygle.aicamera.data.AlertTarget
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.RecipientChannel
+import com.daygle.aicamera.data.alertPlaces
 import com.daygle.aicamera.data.displayTargets
+import com.daygle.aicamera.data.hasPersonAlert
+import com.daygle.aicamera.data.model.EnrolledPerson
 import com.daygle.aicamera.data.serverErrorDetail
 import com.daygle.aicamera.data.withAddedSchedule
 import com.daygle.aicamera.data.withAiVerify
+import com.daygle.aicamera.data.withPersonAlert
 import com.daygle.aicamera.data.withoutSchedule
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import javax.inject.Inject
 
 data class AlertsUiState(
@@ -33,6 +39,10 @@ data class AlertsUiState(
     val modelError: String? = null,
     /** Channels the server can't send any alert on. */
     val undeliverable: Set<RecipientChannel> = emptySet(),
+    /** The server recognizes nobody, being set not to or having no model. */
+    val recognitionOff: Boolean = false,
+    /** How many alerts for people were added here, to bring the last into view. */
+    val added: Int = 0,
     val saving: Boolean = false,
     val message: String? = null,
 ) {
@@ -49,6 +59,14 @@ data class AlertsUiState(
     }
 
     val dirty: Boolean get() = changed.isNotEmpty()
+
+    /** Where an alert for a person can be added. */
+    val places: List<AlertPlace> by lazy { config?.takeIf { it.people != null }?.let { alertPlaces(it.cameras) }.orEmpty() }
+
+    /** Shown while an alert is about people the server can't recognize. */
+    val recognitionWarning: String?
+        get() = "Face recognition is off or its model isn't loaded, so no alerts for people are sent. See Settings > Server Settings > Face Recognition."
+            .takeIf { recognitionOff && targets.any { it.source == AlertSource.FACE_RULES && (it.emailOn || it.pushOn) } }
 
     /** Shown while an alert relies on a model that isn't answering. */
     val verifyWarning: String?
@@ -75,6 +93,16 @@ data class AlertsUiState(
 
     fun withoutSchedule(key: String): AlertsUiState =
         edit(key) { config, target -> config.copy(cameras = withoutSchedule(config.cameras, target)) }
+
+    /** Add an alert for [person], or for unknown people when null. */
+    fun withPerson(place: AlertPlace, person: EnrolledPerson?): AlertsUiState {
+        if (config == null || hasPersonAlert(config.faceRules, place, person)) return this
+        return copy(config = config.copy(faceRules = withPersonAlert(config.faceRules, place, person)), added = added + 1, message = null)
+    }
+
+    fun withoutPerson(key: String): AlertsUiState = edit(key) { config, target ->
+        config.copy(faceRules = JsonArray(config.faceRules.filterIndexed { index, _ -> index != target.path.single() }))
+    }
 
     private fun edit(key: String, change: (AlertConfig, AlertTarget) -> AlertConfig): AlertsUiState {
         val target = targets.firstOrNull { it.key == key } ?: return this
@@ -110,6 +138,7 @@ class AlertsViewModel @Inject constructor(
                         loadModelHealth()
                         // Only warns too.
                         repository.undeliverableChannels().onSuccess { channels -> _state.update { it.copy(undeliverable = channels) } }
+                        repository.recognizesPeople().onSuccess { on -> _state.update { it.copy(recognitionOff = !on) } }
                     }
                 }
                 .onFailure { error ->
@@ -150,6 +179,10 @@ class AlertsViewModel @Inject constructor(
     fun onAddSchedule(key: String) = _state.update { it.withAddedSchedule(key, System.currentTimeMillis()) }
 
     fun onRemoveSchedule(key: String) = _state.update { it.withoutSchedule(key) }
+
+    fun onAddPerson(place: AlertPlace, person: EnrolledPerson?) = _state.update { it.withPerson(place, person) }
+
+    fun onRemovePerson(key: String) = _state.update { it.withoutPerson(key) }
 
     /** Send the parts of the config that were edited to the server. */
     fun save() {

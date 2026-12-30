@@ -21,6 +21,7 @@ import com.daygle.aicamera.data.model.CameraProfilesResponse
 import com.daygle.aicamera.data.model.CamerasResponse
 import com.daygle.aicamera.data.model.DescribePastRequest
 import com.daygle.aicamera.data.model.DescribePastStatus
+import com.daygle.aicamera.data.model.EnrolledPeople
 import com.daygle.aicamera.data.model.Event
 import com.daygle.aicamera.data.model.EventSearchResponse
 import com.daygle.aicamera.data.model.FalsePositivePurge
@@ -212,6 +213,10 @@ interface DaygleApi {
         @Header("Origin") origin: String,
         @Body body: JsonObject,
     ): JsonObject
+
+    /** Admins only. Everyone enrolled for face recognition, by name. */
+    @GET("api/persons")
+    suspend fun enrolledPeople(): EnrolledPeople
 
     /** Admins only. `{"rules": [...]}`: per-person and unknown-face alerts. */
     @GET("api/settings/face-detection-rules")
