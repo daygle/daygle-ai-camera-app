@@ -32,17 +32,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.daygle.aicamera.data.AiVerify
 import com.daygle.aicamera.data.AlertSource
 import com.daygle.aicamera.data.AlertTarget
 import com.daygle.aicamera.data.RecipientChannel
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.ui.components.RecipientPicker
+import com.daygle.aicamera.ui.components.SettingsDivider
 import com.daygle.aicamera.ui.components.SettingsSection
+import com.daygle.aicamera.ui.components.SettingsSwitchRow
+import kotlin.math.roundToInt
 
 /**
  * Admins only: pick who each alert emails and pushes, with the same user
- * picker as the server's web Alerts page. Whether an alert emails or pushes at
- * all, its schedules and everything else stay on the web Alerts page.
+ * picker as the server's web Alerts page, and which alerts the vision model
+ * checks first. Whether an alert emails or pushes at all, its schedules and
+ * everything else stay on the web Alerts page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,10 +76,10 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
                         state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                         Button(
                             onClick = viewModel::save,
-                            enabled = state.edited.isNotEmpty() && !state.saving,
+                            enabled = state.dirty && !state.saving,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(if (state.saving) "Saving…" else "Save Recipients")
+                            Text(if (state.saving) "Saving…" else "Save Changes")
                         }
                     }
                 }
@@ -83,18 +88,25 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
     ) { padding ->
         when {
             state.loading -> Centered(padding) { CircularProgressIndicator() }
-            state.notAdmin -> Notice(padding, "Only administrators can change alert recipients.")
+            state.notAdmin -> Notice(padding, "Only administrators can change alerts.")
             state.error != null -> Notice(padding, state.error.orEmpty(), retry = viewModel::load)
             state.targets.isEmpty() -> Notice(padding, "No alerts are set up yet. Add them on the server's Zones, Sounds and Alerts pages.")
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // Always there, so a warning that comes in after the list isn't added above what is on screen.
+                item(key = "warning") {
+                    state.verifyWarning?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                }
                 items(state.targets, key = { it.key }) { target ->
                     AlertCard(
                         target = target,
                         users = state.config?.users.orEmpty(),
+                        // A save sends the switches as they were when it began.
+                        enabled = !state.saving,
+                        onVerify = viewModel::onVerify,
                         onRecipient = { channel, value, checked -> viewModel.onRecipient(target.key, channel, value, checked) },
                     )
                 }
@@ -131,6 +143,8 @@ private fun Notice(padding: PaddingValues, text: String, retry: (() -> Unit)? = 
 private fun AlertCard(
     target: AlertTarget,
     users: List<AppUser>,
+    enabled: Boolean,
+    onVerify: (List<Any>, Boolean) -> Unit,
     onRecipient: (RecipientChannel, String, Boolean) -> Unit,
 ) {
     // Camera offline is switched on in Server Settings, not per alert,
@@ -167,5 +181,21 @@ private fun AlertCard(
                 footer = "With nobody ticked, pushes go to the shared topic.",
             )
         }
+        target.verify?.let { verify ->
+            SettingsDivider()
+            SettingsSwitchRow(
+                title = "AI Verify",
+                subtitle = verifyNote(verify),
+                checked = verify.on,
+                enabled = enabled,
+                onCheckedChange = { onVerify(verify.path, it) },
+            )
+        }
     }
 }
+
+internal fun verifyNote(verify: AiVerify): String = listOfNotNull(
+    "The vision model confirms it's really there before the alert is sent.",
+    if (verify.on && verify.skipAbove < 1) "Not asked at ${(verify.skipAbove * 100).roundToInt()}% confidence or above." else null,
+    if (verify.schedules > 1) "Applies to every schedule of this alert." else null,
+).joinToString(" ")

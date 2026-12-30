@@ -5,7 +5,7 @@
 
 A modern, native Android client for your self-hosted [Daygle AI Camera](https://github.com/daygle/daygle-ai-camera) server. View live feeds, browse detection events, and play back recordings with high-performance native tools.
 
-The app is first of all a **viewer**: a fluid, mobile-first way to monitor your home or business. Administrators can also change alert recipients, apply AI Insights, and edit camera profiles and common server settings from it; cameras, zones and AI rules are set up in your server's web dashboard.
+The app is first of all a **viewer**: a fluid, mobile-first way to monitor your home or business. Administrators can also change alert recipients and AI Verify, apply AI Insights, and edit camera profiles and common server settings from it; cameras, zones and AI rules are set up in your server's web dashboard.
 
 ---
 
@@ -63,7 +63,7 @@ Daygle uses [ntfy](https://ntfy.sh) for secure, real-time alerts without relying
 - **Instant Delivery**: The app subscribes to your server's ntfy topic via a lightweight foreground service.
 - **Server-Managed**: By default (**Use Server's Settings**) the ntfy server and topic come from your Daygle dashboard and are re-read every time the app opens, so changing them on the server is enough. Turn it off to enter them by hand, e.g. when the server's ntfy address is only reachable on its own network.
 - **Your Own Topic**: Set a **Push Topic** on your Daygle profile and the app listens to it as well as the shared topic, on the same connection. Alerts that name you as a push recipient arrive there; alerts that name nobody still arrive on the shared topic. It always follows your profile, even when the server and topic are entered by hand.
-- **Alert Recipients (admins)**: **Settings → Alerts** lists every alert on the server, camera offline alerts included, and lets an administrator tick who each one emails and pushes, with the same user picker as the server's web Alerts page. Only the recipient lists change; everything else about each alert stays as set on the server.
+- **Alerts (admins)**: **Settings → Alerts** lists every alert on the server, camera offline alerts included, and lets an administrator tick who each one emails and pushes, with the same user picker as the server's web Alerts page. Object alerts also have an **AI Verify** switch, so the server's vision model confirms the object is really there before the alert is sent. Only those change; everything else about each alert stays as set on the server.
 - **Tap to Open**: Tapping an alert opens the event that triggered it (the server tags each alert with its event id).
 - **Persistence**: A WorkManager-backed keep-alive ensures you never miss an alert, even if Android restarts the background service.
 
@@ -171,7 +171,7 @@ app/src/main/java/com/daygle/aicamera/
 └── ui/
     ├── DaygleNavHost.kt         # Route definition & auth gating
     ├── ErrorUtils.kt            # Centralized UI error reporting
-    ├── alerts/                  # Alert recipients (admins)
+    ├── alerts/                  # Alert recipients and AI Verify (admins)
     ├── components/              # Shared Compose building blocks
     ├── connect/                 # Sign-in & connection details
     ├── dashboard/               # Live camera grid & full-screen live view

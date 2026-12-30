@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import java.util.Locale
 
 /*
@@ -20,8 +21,8 @@ import java.util.Locale
  *
  * The alerts live inside the server's whole camera config (`GET/PUT
  * /api/cameras`) and face rules. The app edits that JSON in place and changes
- * nothing but the recipient lists of the alerts it touches, so settings the
- * app doesn't model survive the round trip.
+ * nothing but the recipient lists and AI Verify of the alerts it touches, so
+ * settings the app doesn't model survive the round trip.
  */
 
 enum class RecipientChannel { EMAIL, PUSH }
@@ -47,6 +48,21 @@ data class AlertTarget(
     val pushOn: Boolean,
     val email: List<String>,
     val push: List<String>,
+    /** Null for alerts the vision model has nothing to check in. */
+    val verify: AiVerify? = null,
+)
+
+/**
+ * Whether the vision model must confirm an alert before it is sent. It is set
+ * on the object rule at [path] in the cameras config, so every schedule of
+ * that rule shares it.
+ */
+data class AiVerify(
+    val path: List<Any>,
+    val on: Boolean,
+    /** Alerts at or above this confidence, from 0 to 1, are sent unchecked; 1 checks them all. */
+    val skipAbove: Double,
+    val schedules: Int,
 )
 
 /** One row of the picker; [value] is what is stored (`user:<id>` or an address). */
@@ -145,13 +161,23 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
     val cameraNames = mutableMapOf<String, String>()
     val zoneNames = mutableMapOf<String, String>()
     val zoneNamesByCamera = mutableMapOf<Pair<String, String>, String>()
-    fun add(source: AlertSource, path: List<Any>, holder: JsonObject, title: String, scope: String, emailOn: Boolean, pushOn: Boolean) {
+    fun add(
+        source: AlertSource,
+        path: List<Any>,
+        holder: JsonObject,
+        title: String,
+        scope: String,
+        emailOn: Boolean,
+        pushOn: Boolean,
+        verify: AiVerify? = null,
+    ) {
         targets += AlertTarget(
             key = source.name + path.joinToString("/", prefix = ":"),
             source = source, path = path, title = title, scope = scope,
             emailOn = emailOn, pushOn = pushOn,
             email = recipientList(holder["email_recipients"]),
             push = recipientList(holder["push_recipients"]),
+            verify = verify,
         )
     }
     cameras.forEachIndexed { ci, cameraElement ->
@@ -172,13 +198,15 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
                 val rule = ruleElement.obj() ?: return@rules
                 val label = titleCase(rule.str("label") ?: "Object")
                 val schedules = rule["alert_schedules"].arr().orEmpty()
+                val rulePath = listOf(ci, "detection", "zones", zi, "object_rules", ri)
+                val verify = aiVerify(rule, rulePath, schedules.size)
                 schedules.forEachIndexed sched@{ si, scheduleElement ->
                     val schedule = scheduleElement.obj() ?: return@sched
                     val title = if (schedules.size > 1) "$label · Schedule ${si + 1}" else label
                     add(
                         AlertSource.CAMERAS,
-                        listOf(ci, "detection", "zones", zi, "object_rules", ri, "alert_schedules", si),
-                        schedule, title, scope, schedule.flag("email_enabled"), schedule.flag("push_enabled"),
+                        rulePath + listOf("alert_schedules", si),
+                        schedule, title, scope, schedule.flag("email_enabled"), schedule.flag("push_enabled"), verify,
                     )
                 }
             }
@@ -214,6 +242,13 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
         )
     }
     return targets
+}
+
+/** Null for motion and faces, which the model doesn't check, and on servers without AI Verify. */
+private fun aiVerify(rule: JsonObject, path: List<Any>, schedules: Int): AiVerify? {
+    if ("ai_verify" !in rule || rule.str("label")?.lowercase(Locale.ROOT) in setOf("motion", "face")) return null
+    val skipAbove = (rule["ai_verify_skip_above"] as? JsonPrimitive)?.doubleOrNull ?: 1.0
+    return AiVerify(path, rule.flag("ai_verify"), skipAbove, schedules)
 }
 
 /** The camera offline alert: one for all cameras, on or off as a whole. */
@@ -256,16 +291,22 @@ internal fun withRecipients(
     email: List<String>,
     push: List<String>,
 ): JsonArray {
+    val emailValue: JsonElement = if (source == AlertSource.FACE_RULES) {
+        JsonPrimitive(email.joinToString(", "))
+    } else {
+        JsonArray(email.map { JsonPrimitive(it) })
+    }
+    return withValues(root, path, mapOf("email_recipients" to emailValue, "push_recipients" to JsonArray(push.map { JsonPrimitive(it) })))
+}
+
+/** The [cameras] config with AI Verify as [verify] has it. */
+internal fun withAiVerify(cameras: JsonArray, verify: AiVerify): JsonArray =
+    withValues(cameras, verify.path, mapOf("ai_verify" to JsonPrimitive(verify.on)))
+
+/** [root] with [values] set on the object at [path]. */
+private fun withValues(root: JsonArray, path: List<Any>, values: Map<String, JsonElement>): JsonArray {
     fun update(element: JsonElement, rest: List<Any>): JsonElement {
-        if (rest.isEmpty()) {
-            val holder = element as JsonObject
-            val emailValue: JsonElement = if (source == AlertSource.FACE_RULES) {
-                JsonPrimitive(email.joinToString(", "))
-            } else {
-                JsonArray(email.map { JsonPrimitive(it) })
-            }
-            return JsonObject(holder + mapOf("email_recipients" to emailValue, "push_recipients" to JsonArray(push.map { JsonPrimitive(it) })))
-        }
+        if (rest.isEmpty()) return JsonObject((element as JsonObject) + values)
         return when (val step = rest.first()) {
             is Int -> JsonArray((element as JsonArray).mapIndexed { i, child -> if (i == step) update(child, rest.drop(1)) else child })
             is String -> JsonObject((element as JsonObject).mapValues { (key, child) -> if (key == step) update(child, rest.drop(1)) else child })
