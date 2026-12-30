@@ -449,6 +449,10 @@ class CameraRepository(
         session.api.updateCameraProfile(csrf, origin, id, profile)
     }
 
+    suspend fun deleteCameraProfile(id: String): Result<Unit> = withCsrf { csrf, origin ->
+        session.api.deleteCameraProfile(csrf, origin, id)
+    }.map { }
+
     /** Admin only: which profiles each camera uses. */
     suspend fun profiledCameras(): Result<List<ProfiledCamera>> = suspendRunCatching { session.api.profiledCameras().cameras }
 

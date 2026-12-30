@@ -202,4 +202,23 @@ class CameraProfilesTest {
         assertEquals(listOf(stored, cameras[1]), saved.cameras)
         assertEquals("Yard saved.", saved.message)
     }
+
+    @Test
+    fun onlyStoredProfilesOfYourOwnCanBeDeleted() {
+        assertTrue(ProfileEditor(yard).canDelete)
+        assertFalse(ProfileEditor(builtIn).canDelete)
+        assertFalse(ProfileEditor.new("day").canDelete)
+        assertFalse(ProfileEditor(yard).duplicate().canDelete)
+    }
+
+    @Test
+    fun deletedProfileLeavesTheList() {
+        val deleting = CameraProfilesUiState(profiles = presets, editor = ProfileEditor(yard), saving = true, deleting = true)
+        val state = deleting.deleted(yard)
+        assertEquals(presets - yard, state.profiles)
+        assertNull(state.editor)
+        assertFalse(state.saving)
+        assertFalse(state.deleting)
+        assertEquals("yard deleted.", state.message)
+    }
 }

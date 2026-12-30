@@ -37,6 +37,9 @@ internal data class ProfileEditor(
 ) {
     val readOnly: Boolean get() = profile.builtin
 
+    /** The user's own, stored profile. The server also refuses while a camera uses it. */
+    val canDelete: Boolean get() = !isNew && !profile.builtin
+
     /** Whether closing would lose something. */
     val changed: Boolean get() = !readOnly && (name.trim() != profile.name || settings != profile.settings)
 
@@ -116,7 +119,9 @@ internal data class CameraProfilesUiState(
     val defaults: JsonObject = JsonObject(emptyMap()),
     val editor: ProfileEditor? = null,
     val cameraEditor: CameraChoiceEditor? = null,
+    /** A save or delete is in flight. */
     val saving: Boolean = false,
+    val deleting: Boolean = false,
     val saveError: String? = null,
     val message: String? = null,
 ) {
@@ -158,6 +163,16 @@ internal data class CameraProfilesUiState(
             saved.usedBy.isEmpty() -> "${saved.name} saved."
             else -> "${saved.name} saved and applied to ${saved.usedBy.joinToString()}."
         },
+    )
+
+    /** The editor closed with [profile] gone from the list. */
+    fun deleted(profile: CameraProfile): CameraProfilesUiState = copy(
+        profiles = profiles.filter { it.id != profile.id },
+        editor = null,
+        saving = false,
+        deleting = false,
+        saveError = null,
+        message = "${profile.name} deleted.",
     )
 
     private companion object {
@@ -251,6 +266,27 @@ class CameraProfilesViewModel @Inject constructor(
                 result.fold(
                     { state.saved(it, editor.isNew) },
                     { state.copy(saving = false, saveError = serverErrorDetail(it) ?: it.friendlyMessage()) },
+                )
+            }
+        }
+    }
+
+    fun delete() {
+        val editor = _state.value.editor ?: return
+        if (_state.value.saving || !editor.canDelete) return
+        _state.update { it.copy(saving = true, deleting = true, saveError = null) }
+        viewModelScope.launch {
+            val result = repository.deleteCameraProfile(editor.profile.id)
+            _state.update { state ->
+                result.fold(
+                    { state.deleted(editor.profile) },
+                    {
+                        state.copy(
+                            saving = false,
+                            deleting = false,
+                            saveError = serverErrorDetail(it) ?: it.friendlyMessage(),
+                        )
+                    },
                 )
             }
         }

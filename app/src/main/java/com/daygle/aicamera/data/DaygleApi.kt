@@ -32,6 +32,7 @@ import com.daygle.aicamera.data.model.SystemSettings
 import com.daygle.aicamera.data.model.TimelineResponse
 import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -337,6 +338,14 @@ interface DaygleApi {
         @Path("id") profileId: String,
         @Body body: CameraProfileRequest,
     ): CameraProfile
+
+    /** Refused (409) while a camera uses the profile, and for built-in ones. */
+    @DELETE("api/camera-profile-presets/{id}")
+    suspend fun deleteCameraProfile(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") profileId: String,
+    ): JsonObject
 
     /** Admin only. The profiles each camera uses. */
     @GET("api/cameras")

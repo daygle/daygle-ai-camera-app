@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Refresh
@@ -59,7 +60,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Admins only: the Day and Night profiles cameras choose from. Lists them, and
- * opens one to view (built-in), edit or duplicate, or a blank one to create.
+ * opens one to view (built-in), edit, duplicate or delete, or a blank one to create.
  * A camera opens to choose which of them it uses.
  */
 @Composable
@@ -118,11 +119,13 @@ fun CameraProfilesScreen(
                 editor = editor,
                 defaults = state.defaults,
                 saving = state.saving,
+                deleting = state.deleting,
                 error = state.saveError,
                 onBack = back,
                 onName = viewModel::setName,
                 onField = viewModel::setField,
                 onDuplicate = viewModel::duplicate,
+                onDelete = viewModel::delete,
                 onSave = viewModel::save,
                 onDiscard = viewModel::discard,
                 modifier = modifier,
@@ -314,16 +317,22 @@ private fun ProfileEditorPage(
     editor: ProfileEditor,
     defaults: JsonObject,
     saving: Boolean,
+    deleting: Boolean,
     error: String?,
     onBack: () -> Unit,
     onName: (String) -> Unit,
     onField: (SettingField, JsonPrimitive?) -> Unit,
     onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val profile = editor.profile
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) {
+        DeleteDialog(profile, onDelete = onDelete, onDismiss = { confirmDelete = false })
+    }
     SettingsSubScaffold(
         title = if (editor.isNew) "New ${choiceLabel(profile.mode)} Profile" else profile.name,
         onBack = onBack,
@@ -332,6 +341,11 @@ private fun ProfileEditorPage(
             if (!editor.isNew) {
                 IconButton(onClick = onDuplicate, enabled = !saving) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = "Duplicate Profile")
+                }
+            }
+            if (editor.canDelete) {
+                IconButton(onClick = { confirmDelete = true }, enabled = !saving) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Delete Profile")
                 }
             }
         },
@@ -346,6 +360,7 @@ private fun ProfileEditorPage(
                     onSave = onSave,
                     onDiscard = onDiscard,
                     saveLabel = if (editor.isNew) "Create Profile" else "Save Changes",
+                    savingLabel = if (deleting) "Deleting…" else "Saving…",
                 )
             }
         },
@@ -384,6 +399,39 @@ private fun ProfileEditorPage(
             }
         }
     }
+}
+
+/** Asks before deleting [profile], or says which cameras still use it: the server refuses until none does. */
+@Composable
+private fun DeleteDialog(profile: CameraProfile, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    val inUse = profile.usedBy.isNotEmpty()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (inUse) "Profile in use" else "Delete ${profile.name}?") },
+        text = {
+            Text(
+                if (inUse) {
+                    "${profile.name} is used by ${profile.usedBy.joinToString()}. " +
+                        "Choose another profile there first, under Cameras."
+                } else {
+                    "No camera uses this profile. Deleting it can't be undone."
+                },
+            )
+        },
+        confirmButton = {
+            if (inUse) {
+                TextButton(onClick = onDismiss) { Text("OK") }
+            } else {
+                TextButton(onClick = {
+                    onDismiss()
+                    onDelete()
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        dismissButton = {
+            if (!inUse) TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 /** A setting's value, or the server's own when the profile leaves it alone. A null [onChange] only shows it. */

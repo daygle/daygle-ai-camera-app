@@ -273,6 +273,7 @@ internal fun SaveBar(
     onSave: () -> Unit,
     onDiscard: () -> Unit,
     saveLabel: String = "Save Changes",
+    savingLabel: String = "Saving…",
 ) {
     // Opaque, so the settings don't show through as they scroll under the bar.
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
@@ -288,7 +289,7 @@ internal fun SaveBar(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (canDiscard && !saving) TextButton(onClick = onDiscard) { Text("Discard") }
                 Button(onClick = onSave, enabled = canSave && !saving, modifier = Modifier.weight(1f)) {
-                    Text(if (saving) "Saving…" else saveLabel)
+                    Text(if (saving) savingLabel else saveLabel)
                 }
             }
         }
