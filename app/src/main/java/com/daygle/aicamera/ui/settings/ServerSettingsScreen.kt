@@ -73,8 +73,10 @@ fun ServerSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ServerSettingsViewModel = hiltViewModel(),
+    aiChecks: AiChecksViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val ai by aiChecks.state.collectAsStateWithLifecycle()
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = ServerSettingsGroup.entries.firstOrNull { it.name == selectedName }
     var confirmation by remember { mutableStateOf<String?>(null) }
@@ -110,9 +112,17 @@ fun ServerSettingsScreen(
                 onBack = back,
                 onChange = { field, value -> viewModel.setDraft(selected, field.key, value) },
                 onChooseModel = { field, model -> viewModel.chooseModel(field.key, model) },
-                onRunBackup = viewModel::runBackup,
-                onPollBackup = viewModel::refreshBackupStatus,
-                onSave = { if (selected.warning != null) confirmation = "save" else viewModel.save(selected) },
+                visionModels = visionModels(state, ai.ollama),
+                header = {
+                    when (selected) {
+                        ServerSettingsGroup.BACKUP -> BackupStatusSection(state, viewModel::runBackup, viewModel::refreshBackupStatus)
+                        ServerSettingsGroup.AI_CHECKS -> AiChecksStatusSection(state, aiChecks, ai)
+                        ServerSettingsGroup.FALSE_POSITIVES -> FalsePositiveStatusSection(state, aiChecks, ai)
+                        else -> Unit
+                    }
+                },
+                footer = { if (selected == ServerSettingsGroup.AI_CHECKS) DescribePastSection(state, aiChecks, ai) },
+                onSave = { if (saveWarning(selected, state.values(selected)) != null) confirmation = "save" else viewModel.save(selected) },
                 onDiscard = { viewModel.discard(selected) },
                 modifier = modifier,
             )
@@ -123,7 +133,7 @@ fun ServerSettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmation = null },
             title = { Text(if (action == "save") "Save changes?" else "Discard unsaved changes?") },
-            text = { Text(if (action == "save") selected?.warning.orEmpty() else "Your unsaved settings will be lost.") },
+            text = { Text(if (action == "save") selected?.let { saveWarning(it, state.values(it)) }.orEmpty() else "Your unsaved settings will be lost.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmation = null
@@ -204,7 +214,10 @@ internal fun ServerSettingsList(
     }
 }
 
-/** One group's settings as rows, with the save bar the Alerts page has. */
+/**
+ * One group's settings as rows, with the save bar the Alerts page has.
+ * [header] and [footer] go above and below them, once they are loaded.
+ */
 @Composable
 internal fun ServerSettingsGroupPage(
     group: ServerSettingsGroup,
@@ -212,8 +225,9 @@ internal fun ServerSettingsGroupPage(
     onBack: () -> Unit,
     onChange: (SettingField, JsonPrimitive) -> Unit,
     onChooseModel: (SettingField, AiModel) -> Unit,
-    onRunBackup: () -> Unit,
-    onPollBackup: suspend () -> Unit,
+    visionModels: List<AiModel>,
+    header: @Composable () -> Unit,
+    footer: @Composable () -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
@@ -246,7 +260,7 @@ internal fun ServerSettingsGroupPage(
                 Rows(status) { (title, value) -> SettingsRow(title = title, value = value) }
             }
         }
-        if (group == ServerSettingsGroup.BACKUP) BackupStatusSection(state, onRunBackup, onPollBackup)
+        header()
         for (section in group.sections) {
             val fields = section.fields.filter { shown(group, it, data) }
             if (fields.isEmpty()) continue
@@ -254,7 +268,12 @@ internal fun ServerSettingsGroupPage(
                 Rows(fields) { field ->
                     val fixedSize = if (group == ServerSettingsGroup.AI && field.key == "input_size") fixedInputSize(state) else null
                     val models = modelFamily(group, field)?.let { family -> state.installedModels.filter { it.family == family } }
-                    if (!models.isNullOrEmpty()) {
+                    if (group == ServerSettingsGroup.AI_CHECKS && field.key == VISION_MODEL && visionModels.isNotEmpty()) {
+                        val choose = { model: AiModel -> onChange(field, JsonPrimitive(model.path)) }
+                        ModelRow(field, data[field.key], visionModels, !saving, choose, "Enter a Name…") { onChange(field, it) }
+                    } else if (field.key in CAMERA_LISTS) {
+                        CameraListRow(field, data[field.key], state.cameras, !saving) { onChange(field, it) }
+                    } else if (!models.isNullOrEmpty()) {
                         ModelRow(field, data[field.key], models, !saving, { onChooseModel(field, it) }) { onChange(field, it) }
                     } else if (group == ServerSettingsGroup.BACKUP && field.key == BACKUP_DRIVE) {
                         val contents = (data["contents"] as? JsonPrimitive)?.content.orEmpty()
@@ -267,6 +286,7 @@ internal fun ServerSettingsGroupPage(
                 }
             }
         }
+        footer()
     }
 }
 
@@ -367,7 +387,7 @@ internal fun statusRows(group: ServerSettingsGroup, data: JsonObject): List<Pair
     }
 }
 
-/** A model setting as a row: the installed ones to choose from, or any other file by its path. */
+/** A model setting as a row: the installed ones to choose from, or any other by [otherLabel]. */
 @Composable
 private fun ModelRow(
     field: SettingField,
@@ -375,6 +395,7 @@ private fun ModelRow(
     models: List<AiModel>,
     enabled: Boolean,
     onChoose: (AiModel) -> Unit,
+    otherLabel: String = "Enter a Path…",
     onEnterPath: (JsonPrimitive) -> Unit,
 ) {
     var choosing by remember { mutableStateOf(false) }
@@ -387,7 +408,7 @@ private fun ModelRow(
             options = buildList<Pair<String?, String>> {
                 models.forEach { add(it.path to it.label) }
                 if (current == null && path.isNotBlank()) add(path to path)
-                add(null to "Enter a Path…")
+                add(null to otherLabel)
             },
             selectedKey = path,
             onSelect = { chosen ->
@@ -401,7 +422,7 @@ private fun ModelRow(
     }
     SettingsRow(
         title = field.label,
-        subtitle = path.takeIf { current != null },
+        subtitle = path.takeIf { current != null && !current.label.startsWith(path) },
         value = current?.label ?: field.summary(value),
         enabled = enabled,
         onClick = { choosing = true },
@@ -447,7 +468,7 @@ private fun SettingFieldRow(
     SettingsRow(
         title = field.label,
         subtitle = when {
-            secret && raw.isEmpty() -> "Hidden. Tap to replace it."
+            secret && raw.isEmpty() -> field.help ?: "Hidden. Tap to replace it."
             field.kind == FieldKind.TIME -> field.help
             else -> null
         },

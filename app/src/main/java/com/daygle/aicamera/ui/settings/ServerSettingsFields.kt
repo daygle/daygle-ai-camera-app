@@ -2,13 +2,17 @@ package com.daygle.aicamera.ui.settings
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Lock
@@ -60,6 +64,9 @@ internal data class SettingField(
         else -> ""
     }
 
+    /** The entries of a [FieldKind.LIST] value. */
+    fun entries(value: JsonElement?): List<String> = display(value).split(',').map(String::trim).filter(String::isNotEmpty)
+
     fun labelOf(choice: String): String = choiceLabels[choice] ?: choiceLabel(choice)
 
     /** The value as its row shows it: "10 seconds", "Off", "Automatic". */
@@ -97,7 +104,7 @@ internal data class SettingField(
             // A blank input still means keep the existing credential.
             FieldKind.SECRET -> display(value).takeIf { it.isNotBlank() }?.let { JsonPrimitive(it) }
             FieldKind.TIME -> parseClock(raw)?.let { JsonPrimitive(it.toString()) }
-            FieldKind.LIST -> JsonArray(raw.split(',').map(String::trim).filter(String::isNotEmpty).map { JsonPrimitive(it) })
+            FieldKind.LIST -> JsonArray(entries(value).map { JsonPrimitive(it) })
         }
     }
 
@@ -146,7 +153,7 @@ private fun choice(key: String, label: String, choices: Map<String, String>, num
     SettingField(key, label, FieldKind.CHOICE, choices = choices.keys.toList(), choiceLabels = choices, numeric = numeric)
 private fun text(key: String, label: String, blank: Boolean = false) =
     SettingField(key, label, FieldKind.TEXT, allowBlank = blank)
-private fun secret(key: String, label: String) = SettingField(key, label, FieldKind.SECRET)
+private fun secret(key: String, label: String, help: String? = null) = SettingField(key, label, FieldKind.SECRET, help = help)
 
 /** `640x384` at the end of the file name of a model made for widescreen cameras. */
 private val WIDESCREEN_MODEL = Regex("""[-_](\d{2,4})x(\d{2,4})(?:\.onnx)?$""", RegexOption.IGNORE_CASE)
@@ -185,6 +192,14 @@ internal fun modelFamily(group: ServerSettingsGroup, field: SettingField): Strin
     else -> null
 }
 
+internal const val VISION_MODEL = "model"
+
+/** The lists of cameras; an empty one means every camera. */
+internal val CAMERA_LISTS = setOf("camera_ids", "ai_check_camera_ids")
+
+private val DESCRIPTIONS =
+    mapOf("off" to "Off", "tags" to "Tags Only", "description" to "Description Only", "both" to "Description and Tags")
+
 internal const val BACKUP_DRIVE = "drive"
 internal const val BACKUP_WEEKDAY = "weekday"
 
@@ -203,6 +218,8 @@ internal val ServerSettingsGroup.label: String get() = when (this) {
     AUTH -> "Login Security & Proxies"
     TUNNEL -> "Cloudflare & LAN Access"
     AI -> "AI Models & Inference"
+    AI_CHECKS -> "AI Checking & Descriptions"
+    FALSE_POSITIVES -> "False Positives"
     FACE_RECOGNITION -> "Face Recognition"
     PUSH -> "Push Delivery"
     EMAIL -> "Email Delivery"
@@ -218,6 +235,8 @@ internal val ServerSettingsGroup.subtitle: String get() = when (this) {
     AUTH -> "Session timeout, lockout and trusted proxies"
     TUNNEL -> "Remote access through Cloudflare"
     AI -> "Detection model, confidence and device"
+    AI_CHECKS -> "The vision model that checks alerts and describes events"
+    FALSE_POSITIVES -> "Checking every event with AI, and cleaning up"
     FACE_RECOGNITION -> "Matching and how long faces are kept"
     PUSH -> "ntfy server and topic"
     EMAIL -> "SMTP server and sender"
@@ -233,6 +252,8 @@ internal val ServerSettingsGroup.icon: ImageVector get() = when (this) {
     AUTH -> Icons.Filled.Security
     TUNNEL -> Icons.Filled.Cloud
     AI -> Icons.Filled.Psychology
+    AI_CHECKS -> Icons.Filled.AutoAwesome
+    FALSE_POSITIVES -> Icons.Filled.FilterAlt
     FACE_RECOGNITION -> Icons.Filled.Face
     PUSH -> Icons.Filled.NotificationsActive
     EMAIL -> Icons.Filled.Email
@@ -248,6 +269,13 @@ internal val ServerSettingsGroup.warning: String? get() = when (this) {
     AI -> "Saving reloads the detector. Download new models in the web dashboard."
     FACE_RECOGNITION -> "Changing the embedding model may require re-enrolling people."
     else -> null
+}
+
+/** What to confirm before saving [values], if anything. */
+internal fun saveWarning(group: ServerSettingsGroup, values: JsonObject): String? = when {
+    group != FALSE_POSITIVES -> group.warning
+    (values["purge_enabled"] as? JsonPrimitive)?.booleanOrNull != true -> null
+    else -> "With purging on, false positive recordings and snapshots older than the time set here are deleted. They can't be recovered."
 }
 
 internal val ServerSettingsGroup.sections: List<FieldSection> get() = when (this) {
@@ -363,6 +391,31 @@ internal val ServerSettingsGroup.sections: List<FieldSection> get() = when (this
             integer("face_keypoint_count", "Face Keypoints", 0, 32),
             decimal("face_confidence", "Face Confidence", 0.0, 1.0),
             bool("face_require_person", "Require Person Detection"),
+        )),
+    )
+    AI_CHECKS -> listOf(
+        FieldSection("Model Server", Icons.Filled.Dns, listOf(
+            text("server_url", "Server URL"),
+            text(VISION_MODEL, "Model"),
+            secret("api_key", "API Key", help = "Only if the server needs one. A stored key stays hidden."),
+            integer("timeout_seconds", "Timeout", 3, 120, unit = "seconds"),
+        )),
+        FieldSection("Descriptions & Search", Icons.Filled.Description, listOf(
+            choice("describe_alerts", "Alert Events", DESCRIPTIONS),
+            choice("describe_other_events", "Other Events", DESCRIPTIONS),
+            SettingField("camera_ids", "Cameras", FieldKind.LIST),
+        )),
+    )
+    FALSE_POSITIVES -> listOf(
+        FieldSection("AI Check", Icons.Filled.AutoAwesome, listOf(
+            bool("ai_check", "Check All Object Events", help = "The vision model marks events where nothing is really there. It never delays an alert or overrides a person."),
+            SettingField("ai_check_camera_ids", "Cameras", FieldKind.LIST),
+        )),
+        FieldSection("Cleanup", Icons.Filled.AutoDelete, listOf(
+            bool("purge_enabled", "Purge False Positives", help = "Deletes their recordings and snapshots. They can't be recovered."),
+            integer("purge_after_hours", "Purge After", 1, 720, unit = "hours"),
+            bool("purge_include_ai", "Purge AI-Marked", help = "When off, only those a person marked."),
+            bool("purge_include_viewers", "Purge Viewer-Marked", help = "When off, only those an administrator or the AI marked."),
         )),
     )
     FACE_RECOGNITION -> listOf(FieldSection("Recognition", Icons.Filled.Face, listOf(

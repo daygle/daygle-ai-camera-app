@@ -3,46 +3,28 @@ package com.daygle.aicamera.ui.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.data.model.BackupDrive
 import com.daygle.aicamera.data.model.BackupStatus
 import com.daygle.aicamera.ui.LocalUse24Hour
+import com.daygle.aicamera.ui.PollWhile
 import com.daygle.aicamera.ui.components.SettingsDivider
 import com.daygle.aicamera.ui.components.SettingsRow
 import com.daygle.aicamera.ui.components.SettingsSection
 import com.daygle.aicamera.ui.formatTimestamp
 import com.daygle.aicamera.ui.stats.formatBytes
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-
-private const val POLL_MS = 3_000L
 
 /** How the automatic backups are going, and a way to make one now. */
 @Composable
 internal fun BackupStatusSection(state: ServerSettingsUiState, onRun: () -> Unit, onPoll: suspend () -> Unit) {
     val status = state.backupStatus
-    val poll by rememberUpdatedState(onPoll)
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(status.running, lifecycle) {
-        if (status.running) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (true) {
-                    delay(POLL_MS)
-                    poll()
-                }
-            }
-        }
-    }
+    PollWhile(status.running, onPoll)
     SettingsSection(title = "Status", icon = Icons.Filled.Info) {
         if (status.failed) {
             SettingsRow(
