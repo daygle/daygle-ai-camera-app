@@ -4,6 +4,7 @@ import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.data.ServerSettingsGroup.*
 import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.model.AiModel
+import com.daygle.aicamera.data.model.AiModelExport
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -266,7 +267,7 @@ class ServerSettingsStateTest {
         assertEquals(listOf("Model" to "Loaded", "Resolution" to "512×512"), statusRows(AI, saved.baseline(AI)))
     }
 
-    private val wide = AiModel("YOLO11n · Nano · 832×480", "models/yolo11n-832x480.onnx", installed = true, width = 832)
+    private val wide = AiModel("YOLO11n · Nano · 832×480", "models/yolo11n-832x480.onnx", installed = true, width = 832, exportInfo = AiModelExport(flexibleInput = true))
 
     @Test
     fun readsTheInstalledModels() {
@@ -295,5 +296,25 @@ class ServerSettingsStateTest {
         // The input size is the object detector's; a face model leaves it alone.
         val face = AiModel("YOLO11n · Face · 640×640", "models/yolov11n-face-640.onnx", installed = true, family = "face", width = 640)
         assertEquals(setOf("face_model_path"), state.choosing("face_model_path", face).payload(AI).keys)
+    }
+
+    @Test
+    fun inputSizeIsFixedByModelsThatOnlyTakeTheirOwn() {
+        fun size(path: String, vararg stored: Pair<String, Any?>, models: List<AiModel> = emptyList()) = fixedInputSize(
+            ServerSettingsUiState(server = JsonObject(mapOf(AI.section to ai("input_size" to 640, *stored))), installedModels = models)
+                .drafted(AI, "model_path", JsonPrimitive(path)),
+        )
+        val path = "models/yolo26s-768.onnx"
+        fun square(flexible: Boolean?) = listOf(AiModel("YOLO26s · Small · 768×768", path, installed = true, width = 768, exportInfo = flexible?.let(::AiModelExport)))
+        assertEquals("768×768", size(path, models = square(false)))
+        assertNull(size(path, models = square(true)))
+        assertNull(size(path, models = square(null)))
+        assertEquals("832×480", size(wide.path, models = listOf(wide)))
+        // A file that is not listed: only its running size tells.
+        val running = arrayOf("model_path" to "models/own.onnx", "model_input_size" to "512×512")
+        assertEquals("512×512", size("models/own.onnx", *running))
+        assertNull(size("models/other.onnx", *running))
+        assertNull(size("models/own.onnx", "model_path" to "models/own.onnx", "model_input_size" to "640×640"))
+        assertNull(size("models/own.onnx", "model_path" to "models/own.onnx"))
     }
 }

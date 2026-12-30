@@ -15,4 +15,13 @@ data class AiModel(
     val family: String = "object",
     /** The width the model was made for; null when it is not installed. */
     @SerialName("exported_imgsz") val width: Int? = null,
+    /** Null when the server could not read the file. */
+    @SerialName("export_info") val exportInfo: AiModelExport? = null,
+)
+
+/** How a model file was made. */
+@Serializable
+data class AiModelExport(
+    /** Whether it takes pictures of any size. Most only take the size they were made for. */
+    @SerialName("flexible_input") val flexibleInput: Boolean = true,
 )

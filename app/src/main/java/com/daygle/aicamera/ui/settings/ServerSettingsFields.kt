@@ -141,12 +141,28 @@ private val WIDESCREEN_MODEL = Regex("""[-_](\d{2,4})x(\d{2,4})(?:\.onnx)?$""", 
 
 /**
  * The size of a widescreen model, from its file name as the server reads it.
- * Null for a square one, which uses the Input Size setting; a widescreen
- * model ignores that, as it is a single number.
+ * Null for a square one. A widescreen model ignores the Input Size setting,
+ * as that is a single number.
  */
 internal fun widescreenSize(modelPath: String): String? {
     val (width, height) = WIDESCREEN_MODEL.find(modelPath)?.destructured ?: return null
     return if (width.toInt() == height.toInt()) null else "$width×$height"
+}
+
+/**
+ * The size the chosen detection model works at whatever the Input Size setting
+ * says. Null when the setting decides, or when that can't be told.
+ */
+internal fun fixedInputSize(state: ServerSettingsUiState): String? {
+    val stored = state.baseline(AI)
+    fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    val path = state.values(AI).text("model_path")
+    widescreenSize(path)?.let { return it }
+    val width = state.installedModels.firstOrNull { it.path == path && it.exportInfo?.flexibleInput == false }?.width
+    if (width != null) return "$width×$width"
+    // Any other file, once it runs at another size than the setting asks for.
+    val setting = stored.text("input_size")
+    return stored.text("model_input_size").takeIf { path == stored.text("model_path") && it.isNotEmpty() && it != "$setting×$setting" }
 }
 
 /** Which installed models an AI setting chooses from. Null when it does not choose one. */

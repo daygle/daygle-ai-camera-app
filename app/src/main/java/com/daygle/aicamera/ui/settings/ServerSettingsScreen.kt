@@ -247,16 +247,12 @@ internal fun ServerSettingsGroupPage(
             if (fields.isEmpty()) continue
             SettingsSection(title = section.title, icon = section.icon) {
                 Rows(fields) { field ->
-                    val widescreen = if (group == ServerSettingsGroup.AI && field.key == "input_size") {
-                        widescreenSize((data["model_path"] as? JsonPrimitive)?.content.orEmpty())
-                    } else {
-                        null
-                    }
+                    val fixedSize = if (group == ServerSettingsGroup.AI && field.key == "input_size") fixedInputSize(state) else null
                     val models = modelFamily(group, field)?.let { family -> state.installedModels.filter { it.family == family } }
                     if (!models.isNullOrEmpty()) {
                         ModelRow(field, data[field.key], models, !saving, { onChooseModel(field, it) }) { onChange(field, it) }
-                    } else if (widescreen != null) {
-                        SettingsRow(title = field.label, subtitle = "Set by the widescreen model.", value = "$widescreen ${field.unit}")
+                    } else if (fixedSize != null) {
+                        SettingsRow(title = field.label, subtitle = "Set by the model.", value = "$fixedSize ${field.unit}")
                     } else {
                         SettingFieldRow(field, data[field.key], !saving) { onChange(field, it) }
                     }
