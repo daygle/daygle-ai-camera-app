@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daygle.aicamera.data.ServerSettingsGroup
+import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.ui.components.SettingsCard
 import com.daygle.aicamera.ui.components.SettingsCategoryRow
 import com.daygle.aicamera.ui.components.SettingsDivider
@@ -108,6 +109,7 @@ fun ServerSettingsScreen(
                 state = state,
                 onBack = back,
                 onChange = { field, value -> viewModel.setDraft(selected, field.key, value) },
+                onChooseModel = { field, model -> viewModel.chooseModel(field.key, model) },
                 onSave = { if (selected.warning != null) confirmation = "save" else viewModel.save(selected) },
                 onDiscard = { viewModel.discard(selected) },
                 modifier = modifier,
@@ -207,6 +209,7 @@ internal fun ServerSettingsGroupPage(
     state: ServerSettingsUiState,
     onBack: () -> Unit,
     onChange: (SettingField, JsonPrimitive) -> Unit,
+    onChooseModel: (SettingField, AiModel) -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
@@ -233,7 +236,7 @@ internal fun ServerSettingsGroupPage(
             return@SettingsSubScaffold
         }
         val data = state.values(group)
-        val status = statusRows(group, data)
+        val status = statusRows(group, state.baseline(group))
         if (status.isNotEmpty()) {
             SettingsSection(title = "Status", icon = Icons.Filled.Info) {
                 Rows(status) { (title, value) -> SettingsRow(title = title, value = value) }
@@ -243,7 +246,17 @@ internal fun ServerSettingsGroupPage(
             val fields = section.fields.filter { shown(group, it, data) }
             if (fields.isEmpty()) continue
             SettingsSection(title = section.title, icon = section.icon) {
-                Rows(fields) { field -> SettingFieldRow(field, data[field.key], !saving) { onChange(field, it) } }
+                Rows(fields) { field ->
+                    val fixedSize = if (group == ServerSettingsGroup.AI && field.key == "input_size") fixedInputSize(state) else null
+                    val models = modelFamily(group, field)?.let { family -> state.installedModels.filter { it.family == family } }
+                    if (!models.isNullOrEmpty()) {
+                        ModelRow(field, data[field.key], models, !saving, { onChooseModel(field, it) }) { onChange(field, it) }
+                    } else if (fixedSize != null) {
+                        SettingsRow(title = field.label, subtitle = "Set by the model.", value = "$fixedSize ${field.unit}")
+                    } else {
+                        SettingFieldRow(field, data[field.key], !saving) { onChange(field, it) }
+                    }
+                }
             }
         }
     }
@@ -312,6 +325,7 @@ private val OPTIONAL_AI_KEYS =
 internal fun statusRows(group: ServerSettingsGroup, data: JsonObject): List<Pair<String, String>> {
     fun flag(key: String, title: String, yes: String, no: String) =
         (data[key] as? JsonPrimitive)?.booleanOrNull?.let { title to if (it) yes else no }
+    fun text(key: String) = (data[key] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
     return when (group) {
         ServerSettingsGroup.STORAGE ->
             listOfNotNull((data["database"] as? JsonPrimitive)?.let { "Database (Read-Only)" to it.content })
@@ -319,10 +333,67 @@ internal fun statusRows(group: ServerSettingsGroup, data: JsonObject): List<Pair
             flag("configured", "Tunnel Setup", "Configured", "Not Configured"),
             flag("running", "Tunnel", "Running", "Stopped"),
         )
-        ServerSettingsGroup.AI, ServerSettingsGroup.FACE_RECOGNITION ->
-            listOfNotNull(flag("model_loaded", "Model", "Loaded", "Not Loaded"))
+        ServerSettingsGroup.FACE_RECOGNITION -> listOfNotNull(flag("model_loaded", "Model", "Loaded", "Not Loaded"))
+        ServerSettingsGroup.AI -> {
+            val model = flag("model_loaded", "Model", text("model_name") ?: "Loaded", "Not Loaded")
+            // The rest describes the loaded model.
+            if (model == null || (data["model_loaded"] as? JsonPrimitive)?.booleanOrNull != true) return listOfNotNull(model)
+            val requested = text("precision")
+            listOfNotNull(
+                model,
+                text("model_input_size")?.let { "Resolution" to it },
+                text("active_precision")?.let { active ->
+                    val fellBack = requested != null && !requested.equals(active, ignoreCase = true)
+                    "Precision" to choiceLabel(active) + if (fellBack) " (${choiceLabel(requested)} requested)" else ""
+                },
+                text("active_device")?.let { "Device" to it },
+                ("Close-Ups" to "Tall close-ups lose some detail on this model file. Update it on the web Models page to fix that.")
+                    .takeIf { text("update_for_close_ups") == "true" },
+            )
+        }
         else -> emptyList()
     }
+}
+
+/** A model setting as a row: the installed ones to choose from, or any other file by its path. */
+@Composable
+private fun ModelRow(
+    field: SettingField,
+    value: JsonElement?,
+    models: List<AiModel>,
+    enabled: Boolean,
+    onChoose: (AiModel) -> Unit,
+    onEnterPath: (JsonPrimitive) -> Unit,
+) {
+    var choosing by remember { mutableStateOf(false) }
+    var entering by remember { mutableStateOf(false) }
+    val path = field.display(value)
+    val current = models.firstOrNull { it.path == path }
+    if (choosing) {
+        SelectionDialog(
+            title = field.label,
+            options = buildList<Pair<String?, String>> {
+                models.forEach { add(it.path to it.label) }
+                if (current == null && path.isNotBlank()) add(path to path)
+                add(null to "Enter a Path…")
+            },
+            selectedKey = path,
+            onSelect = { chosen ->
+                if (chosen == null) entering = true else models.firstOrNull { it.path == chosen }?.let(onChoose)
+            },
+            onDismiss = { choosing = false },
+        )
+    }
+    if (entering) {
+        ValueDialog(field, path, { onEnterPath(JsonPrimitive(it)) }, { entering = false })
+    }
+    SettingsRow(
+        title = field.label,
+        subtitle = path.takeIf { current != null },
+        value = current?.label ?: field.summary(value),
+        enabled = enabled,
+        onClick = { choosing = true },
+    )
 }
 
 /** A setting as a row: a switch, or its value with a dialog to change it. */

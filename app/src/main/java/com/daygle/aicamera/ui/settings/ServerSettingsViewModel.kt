@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.ServerSettingsGroup
+import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.ui.friendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
@@ -33,8 +34,11 @@ data class ServerSettingsUiState(
     val drafts: Map<String, JsonPrimitive> = emptyMap(),
     val unavailable: Map<ServerSettingsGroup, String> = emptyMap(),
     val dashboardUrl: String? = null,
+    /** Empty until known, and when the server can't list them: a path can still be entered. */
+    val installedModels: List<AiModel> = emptyList(),
 ) {
-    private fun baseline(group: ServerSettingsGroup): JsonObject =
+    /** What the server sent, without the edits. */
+    internal fun baseline(group: ServerSettingsGroup): JsonObject =
         server[group.section] as? JsonObject ?: JsonObject(emptyMap())
 
     fun available(group: ServerSettingsGroup) = group.section in server
@@ -51,6 +55,29 @@ data class ServerSettingsUiState(
             drafts[draftKey(group, field.key)]?.let { field.key to it }
         }.toMap(),
     )
+
+    /** Edits [key], or forgets the edit when [value] is the stored one. */
+    internal fun drafted(group: ServerSettingsGroup, key: String, value: JsonPrimitive): ServerSettingsUiState {
+        val field = group.fields.firstOrNull { it.key == key } ?: return this
+        val fullKey = draftKey(group, key)
+        return copy(drafts = if (changes(group, field, value)) drafts + (fullKey to value) else drafts - fullKey)
+    }
+
+    /**
+     * Chooses an installed model for the setting [key]. The detector's input
+     * size goes with it, as when the web dashboard switches models.
+     */
+    internal fun choosing(key: String, model: AiModel): ServerSettingsUiState {
+        val group = ServerSettingsGroup.AI
+        val chosen = drafted(group, key, JsonPrimitive(model.path))
+        return when {
+            key != "model_path" -> chosen
+            // Back to the stored model, so to its stored size too.
+            draftKey(group, key) !in chosen.drafts -> chosen.copy(drafts = chosen.drafts - draftKey(group, "input_size"))
+            model.width == null -> chosen
+            else -> chosen.drafted(group, "input_size", JsonPrimitive(model.width))
+        }
+    }
 
     fun dirty(group: ServerSettingsGroup): Boolean = group.fields.any {
         draftKey(group, it.key) in drafts
@@ -80,7 +107,10 @@ data class ServerSettingsUiState(
         reloadFailed: Boolean = false,
     ): ServerSettingsUiState {
         val normalized = refreshed?.get(group.section) as? JsonObject
-        val baseline = sanitizeSettings(group, JsonObject(baseline(group) + payload + normalized.orEmpty()))
+        // What the server reported before the save may no longer hold, such as the loaded model.
+        val fieldKeys = group.fields.map { it.key }.toSet()
+        val previous = if (normalized == null) baseline(group) else baseline(group).filterKeys { it in fieldKeys }
+        val baseline = sanitizeSettings(group, JsonObject(previous + payload + normalized.orEmpty()))
         return copy(
             saving = null,
             server = JsonObject(server + (group.section to baseline)),
@@ -98,7 +128,9 @@ internal fun sanitizeSettings(group: ServerSettingsGroup, data: JsonObject): Jso
     val keys = group.fields.filter { it.kind != FieldKind.SECRET }.map { it.key }.toSet()
     val status = when (group) {
         ServerSettingsGroup.TUNNEL -> setOf("configured", "running")
-        ServerSettingsGroup.AI -> setOf("model_loaded", "active_device", "active_precision")
+        ServerSettingsGroup.AI -> setOf(
+            "model_loaded", "model_name", "model_input_size", "update_for_close_ups", "active_device", "active_precision",
+        )
         ServerSettingsGroup.FACE_RECOGNITION -> setOf("model_loaded")
         ServerSettingsGroup.STORAGE -> setOf("database")
         else -> emptySet()
@@ -118,6 +150,10 @@ class ServerSettingsViewModel @Inject constructor(
     fun reload() {
         if (_state.value.saving != null) return
         _state.update { it.copy(loading = true, error = null, message = null) }
+        // Apart from the settings, which should not wait while the server inspects the files.
+        viewModelScope.launch {
+            repository.installedAiModels().onSuccess { models -> _state.update { it.copy(installedModels = models) } }
+        }
         viewModelScope.launch {
             repository.editableServerSettings()
                 .onSuccess { all ->
@@ -147,12 +183,13 @@ class ServerSettingsViewModel @Inject constructor(
 
     fun setDraft(group: ServerSettingsGroup, key: String, value: JsonPrimitive) {
         if (_state.value.loading || _state.value.saving != null) return
-        val field = group.fields.firstOrNull { it.key == key } ?: return
-        _state.update {
-            val fullKey = draftKey(group, key)
-            val nextDrafts = if (it.changes(group, field, value)) it.drafts + (fullKey to value) else it.drafts - fullKey
-            it.copy(drafts = nextDrafts, error = null, message = null)
-        }
+        _state.update { it.drafted(group, key, value).copy(error = null, message = null) }
+    }
+
+    /** Use an installed model for the AI setting [key]. */
+    fun chooseModel(key: String, model: AiModel) {
+        if (_state.value.loading || _state.value.saving != null) return
+        _state.update { it.choosing(key, model).copy(error = null, message = null) }
     }
 
     /** Forget the last save's outcome, which was about another group. */

@@ -2,6 +2,9 @@ package com.daygle.aicamera.ui.settings
 
 import com.daygle.aicamera.data.ServerSettingsGroup
 import com.daygle.aicamera.data.ServerSettingsGroup.*
+import com.daygle.aicamera.data.SessionManager
+import com.daygle.aicamera.data.model.AiModel
+import com.daygle.aicamera.data.model.AiModelExport
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -217,5 +220,101 @@ class ServerSettingsStateTest {
         val token = ServerSettingsGroup.TUNNEL.fields.single { it.kind == FieldKind.SECRET }
         assertFalse(state.changes(ServerSettingsGroup.TUNNEL, token, JsonPrimitive("")))
         assertTrue(state.changes(ServerSettingsGroup.TUNNEL, token, JsonPrimitive("new")))
+    }
+
+    @Test
+    fun readsAWidescreenSizeFromTheModelsFileName() {
+        assertEquals("640×384", widescreenSize("models/yolo11n-640x384.onnx"))
+        assertEquals("1280×736", widescreenSize("models/yolo26x_1280x736.onnx"))
+        for (square in listOf("models/yolo11n.onnx", "models/yolo11n-640.onnx", "models/yolo11n-640x640.onnx", "models/640x384/own.onnx", "")) {
+            assertNull(square, widescreenSize(square))
+        }
+    }
+
+    private fun ai(vararg values: Pair<String, Any?>) = sanitizeSettings(AI, JsonObject(values.associate { (key, value) ->
+        key to when (value) {
+            is Boolean -> JsonPrimitive(value)
+            is Int -> JsonPrimitive(value)
+            else -> JsonPrimitive(value as String?)
+        }
+    }))
+
+    @Test
+    fun showsWhatTheLoadedModelRunsAt() {
+        assertEquals(
+            listOf(
+                "Model" to "YOLO11n · Nano", "Resolution" to "640×384",
+                "Precision" to "FP32 (FP16 requested)", "Device" to "CUDA (GPU)",
+            ),
+            statusRows(AI, ai(
+                "model_loaded" to true, "model_name" to "YOLO11n · Nano", "model_input_size" to "640×384", "precision" to "fp16",
+                "active_precision" to "fp32", "active_device" to "CUDA (GPU)", "update_for_close_ups" to false,
+            )),
+        )
+        // A server from before these, and a model that did not load.
+        assertEquals(listOf("Model" to "Loaded"), statusRows(AI, ai("model_loaded" to true, "model_name" to null)))
+        assertEquals(listOf("Model" to "Not Loaded"), statusRows(AI, ai("model_loaded" to false, "model_name" to "YOLO11n · Nano")))
+        assertTrue(statusRows(AI, ai("model_loaded" to true, "update_for_close_ups" to true)).any { it.first == "Close-Ups" })
+    }
+
+    @Test
+    fun aSavedModelReplacesWhatWasReportedAboutTheLastOne() {
+        val before = ai("model_path" to "models/yolo11n-640x384.onnx", "model_loaded" to true, "model_name" to "YOLO11n · Nano", "model_input_size" to "640×384")
+        val state = ServerSettingsUiState(server = JsonObject(mapOf(AI.section to before)))
+        val payload = JsonObject(mapOf("model_path" to JsonPrimitive("models/own.onnx")))
+        val after = JsonObject(mapOf(AI.section to ai("model_path" to "models/own.onnx", "model_loaded" to true, "model_name" to null, "model_input_size" to "512×512")))
+        val saved = state.saved(AI, state, payload, after)
+        assertEquals(listOf("Model" to "Loaded", "Resolution" to "512×512"), statusRows(AI, saved.baseline(AI)))
+    }
+
+    private val wide = AiModel("YOLO11n · Nano · 832×480", "models/yolo11n-832x480.onnx", installed = true, width = 832, exportInfo = AiModelExport(flexibleInput = true))
+
+    @Test
+    fun readsTheInstalledModels() {
+        val models = SessionManager.json.decodeFromString<List<AiModel>>(
+            """
+            [{"id": "yolo11n", "label": "YOLO11n · Nano", "path": "models/yolo11n.onnx", "installed": false, "family": "object",
+              "exported_imgsz": null, "size_bytes": null},
+             {"id": "yolo11n", "label": "YOLO11n · Nano · 832×480", "path": "models/yolo11n-832x480.onnx", "installed": true,
+              "family": "object", "exported_imgsz": 832, "export_size": "832x480", "export_info": {"flexible_input": true}}]
+            """,
+        )
+        assertEquals(listOf(wide), models.filter { it.installed })
+    }
+
+    @Test
+    fun choosingAModelSetsItsInputSizeAndChoosingTheStoredOneUndoesBoth() {
+        val stored = ai("model_path" to "models/yolo11n-640.onnx", "input_size" to 512, "face_model_path" to "")
+        val state = ServerSettingsUiState(server = JsonObject(mapOf(AI.section to stored)))
+        val chosen = state.choosing("model_path", wide)
+        assertEquals(
+            JsonObject(mapOf("model_path" to JsonPrimitive(wide.path), "input_size" to JsonPrimitive(832L))),
+            chosen.payload(AI),
+        )
+        val back = chosen.choosing("model_path", AiModel("YOLO11n · Nano · 640×640", "models/yolo11n-640.onnx", installed = true, width = 640))
+        assertFalse(back.dirty(AI))
+        // The input size is the object detector's; a face model leaves it alone.
+        val face = AiModel("YOLO11n · Face · 640×640", "models/yolov11n-face-640.onnx", installed = true, family = "face", width = 640)
+        assertEquals(setOf("face_model_path"), state.choosing("face_model_path", face).payload(AI).keys)
+    }
+
+    @Test
+    fun inputSizeIsFixedByModelsThatOnlyTakeTheirOwn() {
+        fun size(path: String, vararg stored: Pair<String, Any?>, models: List<AiModel> = emptyList()) = fixedInputSize(
+            ServerSettingsUiState(server = JsonObject(mapOf(AI.section to ai("input_size" to 640, *stored))), installedModels = models)
+                .drafted(AI, "model_path", JsonPrimitive(path)),
+        )
+        val path = "models/yolo26s-768.onnx"
+        fun square(flexible: Boolean?) = listOf(AiModel("YOLO26s · Small · 768×768", path, installed = true, width = 768, exportInfo = flexible?.let(::AiModelExport)))
+        assertEquals("768×768", size(path, models = square(false)))
+        assertNull(size(path, models = square(true)))
+        assertNull(size(path, models = square(null)))
+        assertEquals("832×480", size(wide.path, models = listOf(wide)))
+        // A file that is not listed: only its running size tells.
+        val running = arrayOf("model_path" to "models/own.onnx", "model_input_size" to "512×512")
+        assertEquals("512×512", size("models/own.onnx", *running))
+        assertNull(size("models/other.onnx", *running))
+        assertNull(size("models/own.onnx", "model_path" to "models/own.onnx", "model_input_size" to "640×640"))
+        assertNull(size("models/own.onnx", "model_path" to "models/own.onnx"))
     }
 }
