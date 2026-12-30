@@ -11,18 +11,18 @@ import kotlinx.serialization.json.doubleOrNull
 import java.util.Locale
 
 /*
- * Alert recipients, edited on the app's Alerts screen with the same picker as
- * the server's web Alerts page. Each alert stores `email_recipients` and
- * `push_recipients`; a picked user is stored as `user:<id>` and the server
- * resolves it to that user's current email address or ntfy topic when it
- * sends. Entries that reach nobody (an address that is not a user's, an
+ * Whether each alert is emailed and pushed, and to whom, edited on the app's
+ * Alerts screen with the same picker as the server's web Alerts page. Each
+ * alert stores `email_enabled` and `email_recipients`, and the same for push;
+ * a picked user is stored as `user:<id>` and the server resolves it to that
+ * user's current email address or ntfy topic when it sends. Entries that reach nobody (an address that is not a user's, an
  * inactive or deleted user) are kept and shown so they can be unticked, never
  * dropped.
  *
  * The alerts live inside the server's whole camera config (`GET/PUT
  * /api/cameras`) and face rules. The app edits that JSON in place and changes
- * nothing but the recipient lists and AI Verify of the alerts it touches, so
- * settings the app doesn't model survive the round trip.
+ * nothing but the delivery, recipient lists and AI Verify of the alerts it
+ * touches, so settings the app doesn't model survive the round trip.
  */
 
 enum class RecipientChannel { EMAIL, PUSH }
@@ -35,8 +35,8 @@ enum class RecipientChannel { EMAIL, PUSH }
 enum class AlertSource { CAMERAS, FACE_RULES, CAMERA_OFFLINE }
 
 /**
- * One alert whose recipients can be picked. [path] leads from the root array
- * of [source] to the JSON object holding `email_recipients` / `push_recipients`.
+ * One alert whose delivery and recipients can be changed. [path] leads from
+ * the root array of [source] to the JSON object holding them.
  */
 data class AlertTarget(
     val key: String,
@@ -48,9 +48,34 @@ data class AlertTarget(
     val pushOn: Boolean,
     val email: List<String>,
     val push: List<String>,
+    /** What it detects, or its zone, is switched off, so it never goes off whatever is set here. */
+    val inactive: Boolean = false,
     /** Null for alerts the vision model has nothing to check in. */
     val verify: AiVerify? = null,
-)
+) {
+    fun isOn(channel: RecipientChannel): Boolean = if (channel == RecipientChannel.EMAIL) emailOn else pushOn
+
+    fun recipients(channel: RecipientChannel): List<String> = if (channel == RecipientChannel.EMAIL) email else push
+
+    /** Camera offline has one switch for both channels. */
+    fun withChannel(channel: RecipientChannel, on: Boolean): AlertTarget = when {
+        source == AlertSource.CAMERA_OFFLINE -> copy(emailOn = on, pushOn = on)
+        channel == RecipientChannel.EMAIL -> copy(emailOn = on)
+        else -> copy(pushOn = on)
+    }
+
+    /**
+     * Whether [channel] is on and yet reaches none of [users]. With nobody
+     * ticked a push still goes to the shared topic, and a camera offline
+     * email to the From address.
+     */
+    fun reachesNobody(channel: RecipientChannel, users: List<AppUser>): Boolean {
+        val selected = recipients(channel)
+        if (!isOn(channel)) return false
+        if (selected.isEmpty()) return channel == RecipientChannel.EMAIL && source != AlertSource.CAMERA_OFFLINE
+        return recipientOptions(selected, users, channel).none { !it.orphan && it.value in selected }
+    }
+}
 
 /**
  * Whether the vision model must confirm an alert before it is sent. It is set
@@ -136,6 +161,9 @@ private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)
 private fun JsonObject.flag(key: String): Boolean =
     (this[key] as? JsonPrimitive)?.let { it.booleanOrNull ?: (it.contentOrNull == "true") } ?: false
 
+/** On unless the server says otherwise, as rules and zones are. */
+private val JsonObject.switchedOff: Boolean get() = "enabled" in this && !flag("enabled")
+
 private fun titleCase(value: String): String =
     value.split('_', ' ').filter { it.isNotEmpty() }.joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) }
 
@@ -169,6 +197,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
         scope: String,
         emailOn: Boolean,
         pushOn: Boolean,
+        inactive: Boolean,
         verify: AiVerify? = null,
     ) {
         targets += AlertTarget(
@@ -177,6 +206,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
             emailOn = emailOn, pushOn = pushOn,
             email = recipientList(holder["email_recipients"]),
             push = recipientList(holder["push_recipients"]),
+            inactive = inactive,
             verify = verify,
         )
     }
@@ -206,7 +236,8 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
                     add(
                         AlertSource.CAMERAS,
                         rulePath + listOf("alert_schedules", si),
-                        schedule, title, scope, schedule.flag("email_enabled"), schedule.flag("push_enabled"), verify,
+                        schedule, title, scope, schedule.flag("email_enabled"), schedule.flag("push_enabled"),
+                        inactive = zone.switchedOff || rule.switchedOff, verify = verify,
                     )
                 }
             }
@@ -215,16 +246,17 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
                 add(
                     AlertSource.CAMERAS, listOf(ci, "detection", "zones", zi, key),
                     rule, rule.str("name")?.takeIf { key in NAMED_BEHAVIOUR_ALERTS } ?: name, scope,
-                    rule.flag("email_enabled"), rule.flag("push_enabled"),
+                    rule.flag("email_enabled"), rule.flag("push_enabled"), inactive = zone.switchedOff || rule.switchedOff,
                 )
             }
         }
-        detection["sound"].obj()?.get("rules").arr()?.forEachIndexed sounds@{ ri, ruleElement ->
+        val sound = detection["sound"].obj()
+        sound?.get("rules").arr()?.forEachIndexed sounds@{ ri, ruleElement ->
             val rule = ruleElement.obj() ?: return@sounds
             add(
                 AlertSource.CAMERAS, listOf(ci, "detection", "sound", "rules", ri),
                 rule, "Sound · " + (rule.str("name") ?: titleCase(rule.str("class") ?: "sound")), cameraName,
-                rule.flag("email_enabled"), rule.flag("push_enabled"),
+                rule.flag("email_enabled"), rule.flag("push_enabled"), inactive = sound?.switchedOff == true || rule.switchedOff,
             )
         }
     }
@@ -238,7 +270,7 @@ internal fun alertTargets(cameras: JsonArray, faceRules: JsonArray, cameraOfflin
         add(
             AlertSource.FACE_RULES, listOf(fi),
             rule, "Person · " + (rule.str("name") ?: "Unknown"), listOfNotNull(camera, zone).joinToString(" · "),
-            rule.flag("email_enabled"), rule.flag("push_enabled"),
+            rule.flag("email_enabled"), rule.flag("push_enabled"), inactive = rule.switchedOff,
         )
     }
     return targets
@@ -268,35 +300,40 @@ internal fun cameraOfflineTarget(settings: JsonObject): AlertTarget {
 }
 
 /**
- * The camera offline [settings] with new recipient lists. The server rebuilds
+ * The camera offline [settings] as [target] has them. The server rebuilds
  * these settings from the whole body it is sent, so everything else (the
- * on/off switch, the delay) goes back exactly as read.
+ * delay) goes back exactly as read.
  */
-internal fun withOfflineRecipients(settings: JsonObject, email: List<String>, push: List<String>): JsonObject =
+internal fun withOfflineAlert(settings: JsonObject, target: AlertTarget): JsonObject =
     JsonObject(
         settings + mapOf(
-            "recipients" to JsonArray(email.map { JsonPrimitive(it) }),
-            "push_recipients" to JsonArray(push.map { JsonPrimitive(it) }),
+            "enabled" to JsonPrimitive(target.emailOn),
+            "recipients" to JsonArray(target.email.map { JsonPrimitive(it) }),
+            "push_recipients" to JsonArray(target.push.map { JsonPrimitive(it) }),
         ),
     )
 
 /**
- * [root] with the object at [path] given new recipient lists. Face rules
- * store email recipients as a comma-separated string, as the server expects.
+ * [root] with the delivery and recipients of the alert [target] is about as
+ * [target] has them. Face rules store email recipients as a comma-separated
+ * string, as the server expects.
  */
-internal fun withRecipients(
-    root: JsonArray,
-    path: List<Any>,
-    source: AlertSource,
-    email: List<String>,
-    push: List<String>,
-): JsonArray {
-    val emailValue: JsonElement = if (source == AlertSource.FACE_RULES) {
-        JsonPrimitive(email.joinToString(", "))
+internal fun withAlert(root: JsonArray, target: AlertTarget): JsonArray {
+    val email: JsonElement = if (target.source == AlertSource.FACE_RULES) {
+        JsonPrimitive(target.email.joinToString(", "))
     } else {
-        JsonArray(email.map { JsonPrimitive(it) })
+        JsonArray(target.email.map { JsonPrimitive(it) })
     }
-    return withValues(root, path, mapOf("email_recipients" to emailValue, "push_recipients" to JsonArray(push.map { JsonPrimitive(it) })))
+    return withValues(
+        root,
+        target.path,
+        mapOf(
+            "email_enabled" to JsonPrimitive(target.emailOn),
+            "push_enabled" to JsonPrimitive(target.pushOn),
+            "email_recipients" to email,
+            "push_recipients" to JsonArray(target.push.map { JsonPrimitive(it) }),
+        ),
+    )
 }
 
 /** The [cameras] config with AI Verify as [verify] has it. */
@@ -327,3 +364,16 @@ data class AlertConfig(
     /** Null when the server didn't send them; the screen then leaves them out. */
     val cameraOffline: JsonObject? = null,
 )
+
+/**
+ * Every alert of [config] as the Alerts screen shows it: old typed email
+ * addresses that belong to a user show (and save) as that user.
+ */
+internal fun displayTargets(config: AlertConfig): List<AlertTarget> =
+    alertTargets(config.cameras, config.faceRules, config.cameraOffline).map { it.copy(email = toRecipientRefs(it.email, config.users)) }
+
+/** Whether the server can send on [channel] at all, from its [settings] for that channel. */
+internal fun canDeliver(channel: RecipientChannel, settings: JsonObject): Boolean {
+    val needed = if (channel == RecipientChannel.EMAIL) listOf("host", "from_address") else listOf("server_url", "topic")
+    return settings.flag("enabled") && needed.all { settings.str(it) != null }
+}

@@ -14,7 +14,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,10 +50,10 @@ import com.daygle.aicamera.ui.settings.ValueDialog
 import com.daygle.aicamera.ui.settings.plainNumber
 
 /**
- * Admins only: pick who each alert emails and pushes, with the same user
- * picker as the server's web Alerts page, and which alerts the vision model
- * checks first. Whether an alert emails or pushes at all, its schedules and
- * everything else stay on the web Alerts page.
+ * Admins only: turn each alert's emails and pushes on or off, pick who gets
+ * them with the same user picker as the server's web Alerts page, and set
+ * which alerts the vision model checks first. When alerts are sent, their
+ * cooldown and everything else stay on the web Alerts page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,7 +96,7 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
             state.loading -> Centered(padding) { CircularProgressIndicator() }
             state.notAdmin -> Notice(padding, "Only administrators can change alerts.")
             state.error != null -> Notice(padding, state.error.orEmpty(), retry = viewModel::load)
-            state.targets.isEmpty() -> Notice(padding, "No alerts are set up yet. Add them on the server's Zones, Sounds and Alerts pages.")
+            state.targets.isEmpty() -> Notice(padding, "No alerts are set up yet. Choose what to detect in Settings > Camera Zones, or on the server's Sounds and Alerts pages.")
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
@@ -105,7 +104,11 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
             ) {
                 // Always there, so a warning that comes in after the list isn't added above what is on screen.
                 item(key = "warning") {
-                    state.verifyWarning?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (state.deliveryWarnings + listOfNotNull(state.verifyWarning)).forEach {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
                 items(state.targets, key = { it.key }) { target ->
                     AlertCard(
@@ -114,6 +117,7 @@ fun AlertsScreen(onBack: () -> Unit, viewModel: AlertsViewModel = hiltViewModel(
                         // A save sends the switches as they were when it began.
                         enabled = !state.saving,
                         onVerify = viewModel::onVerify,
+                        onChannel = { channel, on -> viewModel.onChannel(target.key, channel, on) },
                         onRecipient = { channel, value, checked -> viewModel.onRecipient(target.key, channel, value, checked) },
                     )
                 }
@@ -152,42 +156,35 @@ private fun AlertCard(
     users: List<AppUser>,
     enabled: Boolean,
     onVerify: (AiVerify) -> Unit,
+    onChannel: (RecipientChannel, Boolean) -> Unit,
     onRecipient: (RecipientChannel, String, Boolean) -> Unit,
 ) {
-    // Camera offline is switched on in Server Settings, not per alert,
-    // and with nobody ticked its emails go to the From address.
+    // One switch for both channels, and with nobody ticked its emails go to the From address.
     val offline = target.source == AlertSource.CAMERA_OFFLINE
-    val offNote = if (offline) {
-        "Camera offline alerts are off. Turn them on in Settings > Server Settings > Camera Offline Alerts."
-    } else {
-        null
-    }
     SettingsSection(title = target.title) {
         // Inset to line up with the section title above.
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(target.scope, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            RecipientPicker(
-                legend = "Email Recipients",
-                offNote = if (target.emailOn) null else offNote ?: "Email is off for this alert. Turn it on on the server's Alerts page.",
-                emptyNote = "No users have an email address yet. Add one on the server's Users page.",
-                selected = target.email,
-                users = users,
-                channel = RecipientChannel.EMAIL,
-                onToggle = onRecipient,
-                footer = if (offline) "With nobody ticked, offline emails go to the From address set under Email Alerts." else null,
-            )
-            HorizontalDivider()
-            RecipientPicker(
-                legend = "Push Recipients",
-                offNote = if (target.pushOn) null else offNote ?: "Push is off for this alert. Turn it on on the server's Alerts page.",
-                emptyNote = "No users have a push topic yet. Each user sets one as Push Topic on their profile.",
-                selected = target.push,
-                users = users,
-                channel = RecipientChannel.PUSH,
-                onToggle = onRecipient,
-                footer = "With nobody ticked, pushes go to the shared topic.",
+            if (target.inactive) {
+                Text(
+                    "Detection is turned off here, so no alerts are sent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        if (offline) {
+            SettingsSwitchRow(
+                title = "Send Alerts",
+                subtitle = "By email and push, for every camera.",
+                checked = target.emailOn,
+                enabled = enabled,
+                onCheckedChange = { onChannel(RecipientChannel.EMAIL, it) },
             )
         }
+        ChannelSection(target, RecipientChannel.EMAIL, users, enabled, onChannel, onRecipient)
+        if (!offline) SettingsDivider()
+        ChannelSection(target, RecipientChannel.PUSH, users, enabled, onChannel, onRecipient)
         target.verify?.let { verify ->
             SettingsDivider()
             SettingsSwitchRow(
@@ -201,6 +198,57 @@ private fun AlertCard(
                 SettingsDivider()
                 SkipAboveRow(verify, enabled, onVerify)
             }
+        }
+    }
+}
+
+/** The switch for one channel and, while it is on, who gets it. */
+@Composable
+private fun ChannelSection(
+    target: AlertTarget,
+    channel: RecipientChannel,
+    users: List<AppUser>,
+    enabled: Boolean,
+    onChannel: (RecipientChannel, Boolean) -> Unit,
+    onRecipient: (RecipientChannel, String, Boolean) -> Unit,
+) {
+    val email = channel == RecipientChannel.EMAIL
+    val on = target.isOn(channel)
+    val offline = target.source == AlertSource.CAMERA_OFFLINE
+    if (!offline) {
+        SettingsSwitchRow(
+            title = if (email) "Email" else "Push",
+            checked = on,
+            enabled = enabled,
+            onCheckedChange = { onChannel(channel, it) },
+        )
+    }
+    if (!on) return
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+        RecipientPicker(
+            legend = if (email) "Email Recipients" else "Push Recipients",
+            emptyNote = if (email) {
+                "No users have an email address yet. Add one on the server's Users page."
+            } else {
+                "No users have a push topic yet. Each user sets one as Push Topic on their profile."
+            },
+            selected = target.recipients(channel),
+            users = users,
+            channel = channel,
+            onToggle = onRecipient,
+            footer = when {
+                !email -> "With nobody ticked, pushes go to the shared topic."
+                offline -> "With nobody ticked, offline emails go to the From address set under Email Delivery."
+                else -> null
+            },
+            enabled = enabled,
+        )
+        if (target.reachesNobody(channel, users)) {
+            Text(
+                if (email) "Nobody gets this email yet. Tick who should." else "Nobody ticked can get this push.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
     }
 }
