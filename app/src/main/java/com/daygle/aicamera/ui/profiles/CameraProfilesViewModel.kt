@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.model.CameraProfile
 import com.daygle.aicamera.data.model.CameraProfileRequest
+import com.daygle.aicamera.data.model.ProfiledCamera
 import com.daygle.aicamera.data.serverErrorDetail
 import com.daygle.aicamera.ui.friendlyMessage
 import com.daygle.aicamera.ui.settings.SettingField
@@ -55,7 +56,7 @@ internal data class ProfileEditor(
 
     /** A new profile that starts from the settings on screen. */
     fun duplicate(): ProfileEditor {
-        val copyName = profile.name.replace(MODE_SUFFIX, "").take(MAX_PROFILE_NAME - COPY_SUFFIX.length) + COPY_SUFFIX
+        val copyName = profile.shortName.take(MAX_PROFILE_NAME - COPY_SUFFIX.length) + COPY_SUFFIX
         return ProfileEditor(
             // Still based on the stored settings, so unsaved edits count as changes in the copy too.
             profile = CameraProfile(id = "", name = copyName, mode = profile.mode, settings = profile.settings),
@@ -67,11 +68,42 @@ internal data class ProfileEditor(
     companion object {
         private const val COPY_SUFFIX = " Copy"
 
-        /** How the server ends its built-in names, e.g. "Balanced (Day)". */
-        private val MODE_SUFFIX = Regex("""\s*\((Day|Night)\)$""")
-
         fun new(mode: String) = ProfileEditor(CameraProfile(id = "", name = "", mode = mode), isNew = true)
     }
+}
+
+/** How the server ends its built-in names, e.g. "Balanced (Day)". */
+private val MODE_SUFFIX = Regex("""\s*\((Day|Night)\)$""")
+
+/** The name without the mode, for where the mode is already shown. */
+internal val CameraProfile.shortName: String get() = name.replace(MODE_SUFFIX, "")
+
+/** The server's id for a mode with no profile: every setting follows Live Performance. */
+internal fun globalDefaultId(mode: String) = "global-default-$mode"
+
+/** The camera that is open, with the profiles chosen for it so far. */
+internal data class CameraChoiceEditor(
+    val camera: ProfiledCamera,
+    val dayProfileId: String? = camera.choice.dayProfileId,
+    val nightProfileId: String? = camera.choice.nightProfileId,
+    val active: String = camera.choice.active,
+) {
+    /** Switched by hand, so [active] can be changed; otherwise the server would switch it back. */
+    val manual: Boolean get() = camera.choice.source == "manual"
+
+    fun profileId(mode: String): String? = if (mode == "night") nightProfileId else dayProfileId
+
+    fun withProfile(mode: String, id: String?): CameraChoiceEditor =
+        if (mode == "night") copy(nightProfileId = id) else copy(dayProfileId = id)
+
+    /** Only what differs, so that a change made elsewhere meanwhile is not undone. */
+    fun changes(): JsonObject = JsonObject(buildMap {
+        if (dayProfileId != camera.choice.dayProfileId) put("day_preset_id", JsonPrimitive(dayProfileId))
+        if (nightProfileId != camera.choice.nightProfileId) put("night_preset_id", JsonPrimitive(nightProfileId))
+        if (active != camera.choice.active) put("active", JsonPrimitive(active))
+    })
+
+    val changed: Boolean get() = changes().isNotEmpty()
 }
 
 internal data class CameraProfilesUiState(
@@ -79,9 +111,11 @@ internal data class CameraProfilesUiState(
     /** Why the list could not be read. */
     val error: String? = null,
     val profiles: List<CameraProfile> = emptyList(),
+    val cameras: List<ProfiledCamera> = emptyList(),
     /** The server's Live Performance settings, which a profile falls back to. */
     val defaults: JsonObject = JsonObject(emptyMap()),
     val editor: ProfileEditor? = null,
+    val cameraEditor: CameraChoiceEditor? = null,
     val saving: Boolean = false,
     val saveError: String? = null,
     val message: String? = null,
@@ -90,6 +124,29 @@ internal data class CameraProfilesUiState(
     fun profiles(mode: String): List<CameraProfile> = profiles.filter { it.mode == mode }
         .sortedWith(compareBy<CameraProfile> { it.builtin }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
+    /**
+     * What a camera can use for [mode]: the server's own settings, then the
+     * profiles. A camera with settings of its own ([storedId] names no
+     * profile) can also keep those.
+     */
+    fun choices(mode: String, storedId: String?): List<Pair<String?, String>> {
+        val named = listOf(globalDefaultId(mode) to "Global Default") + profiles(mode).map { it.id to it.shortName }
+        return if (named.any { it.first == storedId }) named else listOf(storedId to CUSTOM) + named
+    }
+
+    /** The name of the profile [id] a camera uses for [mode]. */
+    fun profileName(mode: String, id: String?): String =
+        choices(mode, id).first { it.first == id }.second
+
+    /** The camera page closed with [saved], as the server stored it, in the list. */
+    fun saved(saved: ProfiledCamera): CameraProfilesUiState = copy(
+        cameras = cameras.map { if (it.id == saved.id) saved else it },
+        cameraEditor = null,
+        saving = false,
+        saveError = null,
+        message = "${saved.displayName} saved.",
+    )
+
     /** The editor closed with [saved], as the server stored it, in the list. */
     fun saved(saved: CameraProfile, isNew: Boolean): CameraProfilesUiState = copy(
         profiles = profiles.filter { it.id != saved.id } + saved,
@@ -97,16 +154,22 @@ internal data class CameraProfilesUiState(
         saving = false,
         saveError = null,
         message = when {
-            isNew -> "${saved.name} created. Choose it for a camera in the web dashboard."
+            isNew -> "${saved.name} created. Choose it for a camera under Cameras."
             saved.usedBy.isEmpty() -> "${saved.name} saved."
             else -> "${saved.name} saved and applied to ${saved.usedBy.joinToString()}."
         },
     )
+
+    private companion object {
+        /** As the web dashboard calls it. */
+        const val CUSTOM = "Custom (This Camera Only)"
+    }
 }
 
 /**
  * Admins only: the Day and Night profiles cameras choose from, as on the web
- * Settings > Camera Profiles tab. Saving one updates every camera that uses it.
+ * Settings > Camera Profiles tab. Saving one updates every camera that uses it. Also
+ * chooses which of them each camera uses.
  */
 @HiltViewModel
 class CameraProfilesViewModel @Inject constructor(
@@ -123,17 +186,25 @@ class CameraProfilesViewModel @Inject constructor(
     fun load() {
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            val (profiles, server) = coroutineScope {
+            val (profiles, cameras, server) = coroutineScope {
+                val cameras = async { repository.profiledCameras() }
                 val server = async { repository.editableServerSettings() }
-                repository.cameraProfiles() to server.await()
+                Triple(repository.cameraProfiles(), cameras.await(), server.await())
             }
             // Optional: without them the editor just cannot name the values it falls back to.
             val defaults = server.getOrNull()?.get("live") as? JsonObject
             _state.update { state ->
-                profiles.fold(
-                    { state.copy(loading = false, profiles = it, defaults = defaults ?: state.defaults) },
-                    { state.copy(loading = false, error = profilesErrorMessage(it)) },
-                )
+                val failure = profiles.exceptionOrNull() ?: cameras.exceptionOrNull()
+                if (failure != null) {
+                    state.copy(loading = false, error = profilesErrorMessage(failure))
+                } else {
+                    state.copy(
+                        loading = false,
+                        profiles = profiles.getOrThrow(),
+                        cameras = cameras.getOrThrow(),
+                        defaults = defaults ?: state.defaults,
+                    )
+                }
             }
         }
     }
@@ -144,13 +215,25 @@ class CameraProfilesViewModel @Inject constructor(
 
     fun duplicate() = edit { it?.duplicate() }
 
-    fun close() = edit { null }
+    fun openCamera(camera: ProfiledCamera) = editCamera { CameraChoiceEditor(camera) }
+
+    fun chooseProfile(mode: String, id: String?) = editCamera { it?.withProfile(mode, id) }
+
+    fun chooseActive(mode: String) = editCamera { it?.copy(active = mode) }
+
+    fun close() {
+        edit { null }
+        editCamera { null }
+    }
 
     fun setName(name: String) = edit { it?.copy(name = name) }
 
     internal fun setField(field: SettingField, value: JsonPrimitive?) = edit { it?.withField(field, value) }
 
-    fun discard() = edit { it?.copy(name = it.profile.name, settings = it.profile.settings) }
+    fun discard() {
+        edit { it?.copy(name = it.profile.name, settings = it.profile.settings) }
+        editCamera { it?.let { editor -> CameraChoiceEditor(editor.camera) } }
+    }
 
     fun consumeMessage() = _state.update { it.copy(message = null) }
 
@@ -171,6 +254,29 @@ class CameraProfilesViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun saveCamera() {
+        val editor = _state.value.cameraEditor ?: return
+        if (_state.value.saving || !editor.changed) return
+        _state.update { it.copy(saving = true, saveError = null) }
+        viewModelScope.launch {
+            val result = repository.saveCameraProfileChoice(editor.camera.id, editor.changes())
+            _state.update { state ->
+                result.fold(
+                    { state.saved(it) },
+                    { state.copy(saving = false, saveError = serverErrorDetail(it) ?: it.friendlyMessage()) },
+                )
+            }
+            // Which cameras use each profile has changed; the list keeps the old names if this fails.
+            if (result.isSuccess) {
+                repository.cameraProfiles().onSuccess { profiles -> _state.update { it.copy(profiles = profiles) } }
+            }
+        }
+    }
+
+    private fun editCamera(change: (CameraChoiceEditor?) -> CameraChoiceEditor?) = _state.update {
+        if (it.saving) it else it.copy(cameraEditor = change(it.cameraEditor), saveError = null)
     }
 
     /** Change what is open. Ignored during a save, which would otherwise lose it. */

@@ -17,6 +17,8 @@ import com.daygle.aicamera.data.model.LabelGroups
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.OverlayBoxColors
 import com.daygle.aicamera.data.model.Page
+import com.daygle.aicamera.data.model.ProfiledCamera
+import com.daygle.aicamera.data.model.ProfiledCamerasResponse
 import com.daygle.aicamera.data.model.PushSettings
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.PushTestResponse
@@ -335,6 +337,22 @@ interface DaygleApi {
         @Path("id") profileId: String,
         @Body body: CameraProfileRequest,
     ): CameraProfile
+
+    /** Admin only. The profiles each camera uses. */
+    @GET("api/cameras")
+    suspend fun profiledCameras(): ProfiledCamerasResponse
+
+    /**
+     * Admin only. Body: `{"detection_profiles": {...}}` with just the choices
+     * to change; the server keeps everything else about the camera.
+     */
+    @PUT("api/cameras/{id}")
+    suspend fun saveCameraProfileChoice(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") cameraId: String,
+        @Body body: JsonObject,
+    ): ProfiledCamera
 
     /** Admin only. Host CPU, load, RAM, GPU and video-decode snapshot (the web System page). */
     @GET("api/system/resources")

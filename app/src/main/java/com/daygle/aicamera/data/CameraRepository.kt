@@ -18,6 +18,7 @@ import com.daygle.aicamera.data.model.IgnoredArea
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.Page
+import com.daygle.aicamera.data.model.ProfiledCamera
 import com.daygle.aicamera.data.model.PushSettings
 import com.daygle.aicamera.data.model.PushTestRequest
 import com.daygle.aicamera.data.model.Recording
@@ -446,6 +447,14 @@ class CameraRepository(
 
     suspend fun updateCameraProfile(id: String, profile: CameraProfileRequest): Result<CameraProfile> = withCsrf { csrf, origin ->
         session.api.updateCameraProfile(csrf, origin, id, profile)
+    }
+
+    /** Admin only: which profiles each camera uses. */
+    suspend fun profiledCameras(): Result<List<ProfiledCamera>> = suspendRunCatching { session.api.profiledCameras().cameras }
+
+    /** Admin only: change just the [choices] given (`day_preset_id`, `night_preset_id`, `active`). */
+    suspend fun saveCameraProfileChoice(cameraId: String, choices: JsonObject): Result<ProfiledCamera> = withCsrf { csrf, origin ->
+        session.api.saveCameraProfileChoice(csrf, origin, cameraId, JsonObject(mapOf("detection_profiles" to choices)))
     }
 
     fun serverDashboardUrl(): String? = session.currentBaseUrl

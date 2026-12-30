@@ -34,3 +34,30 @@ data class CameraProfileRequest(
     val mode: String,
     val settings: JsonObject,
 )
+
+/** `GET /api/cameras` as administrators see it, for the profiles each camera uses. */
+@Serializable
+data class ProfiledCamerasResponse(
+    val cameras: List<ProfiledCamera> = emptyList(),
+)
+
+@Serializable
+data class ProfiledCamera(
+    val id: String,
+    val name: String? = null,
+    @SerialName("detection_profiles") val choice: CameraProfileChoice = CameraProfileChoice(),
+) {
+    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: id
+}
+
+/** Which profiles a camera uses, and how it switches between them. */
+@Serializable
+data class CameraProfileChoice(
+    /** The profile in use now: `day` or `night`. */
+    val active: String = "day",
+    /** What switches [active]: `manual`, `schedule`, `solar` or `onvif`. */
+    val source: String = "manual",
+    /** Null on a camera that keeps settings of its own instead of a profile's. */
+    @SerialName("day_preset_id") val dayProfileId: String? = null,
+    @SerialName("night_preset_id") val nightProfileId: String? = null,
+)

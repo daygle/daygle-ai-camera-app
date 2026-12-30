@@ -4,6 +4,7 @@ import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.model.CameraProfile
 import com.daygle.aicamera.data.model.CameraProfileRequest
 import com.daygle.aicamera.data.model.CameraProfilesResponse
+import com.daygle.aicamera.data.model.ProfiledCamerasResponse
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -144,5 +145,61 @@ class CameraProfilesTest {
         assertNull(inactiveReason(scan, own, defaults))
         assertNull(inactiveReason(window, own, defaults))
         assertNull(inactiveReason(window, none, none))
+    }
+
+    private val cameras = json.decodeFromString<ProfiledCamerasResponse>(
+        """
+        {"cameras": [
+            {"id": "yard", "name": "Yard", "stream_url": "rtsp://cam/1",
+             "detection_profiles": {"active": "night", "source": "solar", "day": {"ingest_frame_fps": 4}, "night": {},
+                "day_preset_id": "yard-day", "night_preset_id": "global-default-night"}},
+            {"id": "old", "name": " ", "detection_profiles": {"active": "day", "source": "manual", "day": {}, "night": {}}}
+        ]}
+        """,
+    ).cameras
+
+    @Test
+    fun namesTheProfilesACameraUses() {
+        val state = CameraProfilesUiState(profiles = presets, cameras = cameras)
+        assertEquals("yard", state.profileName("day", cameras[0].choice.dayProfileId))
+        assertEquals("Global Default", state.profileName("night", cameras[0].choice.nightProfileId))
+        assertEquals("Custom (This Camera Only)", state.profileName("day", null))
+        assertEquals("Custom (This Camera Only)", state.profileName("day", "deleted-day"))
+        assertEquals("old", cameras[1].displayName)
+    }
+
+    @Test
+    fun offersOneModesProfilesAndTheCamerasOwnSettingsOnlyWhereItHasThem() {
+        val state = CameraProfilesUiState(profiles = presets)
+        assertEquals(listOf("Global Default", "Balanced"), state.choices("night", globalDefaultId("night")).map { it.second })
+        assertEquals(listOf(null, "global-default-night", "balanced-night"), state.choices("night", null).map { it.first })
+    }
+
+    @Test
+    fun sendsOnlyTheChoicesThatChanged() {
+        val editor = CameraChoiceEditor(cameras[0])
+        assertFalse(editor.changed)
+        assertFalse(editor.manual)
+        val night = editor.withProfile("night", "balanced-night")
+        assertEquals("""{"night_preset_id":"balanced-night"}""", night.changes().toString())
+        assertFalse(night.withProfile("night", "global-default-night").changed)
+
+        val manual = CameraChoiceEditor(cameras[1])
+        assertTrue(manual.manual)
+        assertEquals(
+            """{"day_preset_id":"alley-day","active":"night"}""",
+            manual.withProfile("day", "alley-day").copy(active = "night").changes().toString(),
+        )
+    }
+
+    @Test
+    fun savedCameraReplacesTheListedOne() {
+        val state = CameraProfilesUiState(cameras = cameras, cameraEditor = CameraChoiceEditor(cameras[0]), saving = true)
+        val stored = cameras[0].copy(choice = cameras[0].choice.copy(dayProfileId = "alley-day"))
+        val saved = state.saved(stored)
+        assertNull(saved.cameraEditor)
+        assertFalse(saved.saving)
+        assertEquals(listOf(stored, cameras[1]), saved.cameras)
+        assertEquals("Yard saved.", saved.message)
     }
 }
