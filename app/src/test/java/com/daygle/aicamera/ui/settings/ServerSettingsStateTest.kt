@@ -5,6 +5,8 @@ import com.daygle.aicamera.data.ServerSettingsGroup.*
 import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.data.model.AiModelExport
+import com.daygle.aicamera.data.model.BackupDrive
+import com.daygle.aicamera.data.model.BackupScheduleResponse
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -316,5 +318,84 @@ class ServerSettingsStateTest {
         assertNull(size("models/other.onnx", *running))
         assertNull(size("models/own.onnx", "model_path" to "models/own.onnx", "model_input_size" to "640×640"))
         assertNull(size("models/own.onnx", "model_path" to "models/own.onnx"))
+    }
+
+    private val schedule = SessionManager.json.decodeFromString<BackupScheduleResponse>(
+        """
+        {"settings": {"enabled": true, "drive": "/mnt/usb", "contents": "database", "frequency": "weekly", "weekday": 6, "time": "03:00",
+                      "keep": 7, "since": "2026-06-01T00:00:00+00:00"},
+         "status": {"error": "", "last_failure": null, "last_success": "2026-06-10T17:00:05+00:00", "size_bytes": 2048,
+                    "file": "/mnt/usb/daygle-backups/a.sqlite3", "contents": "database", "running": false},
+         "drives": [{"path": "/mnt/usb", "free_bytes": 1024, "total_bytes": null, "problems": {"database": "", "full": "Same disk."}}]}
+        """,
+    )
+
+    private fun backups(settings: JsonObject = schedule.settings) = ServerSettingsUiState(
+        server = JsonObject(mapOf(BACKUP.section to sanitizeSettings(BACKUP, JsonObject(settings + ("status" to schedule.status))))),
+    )
+
+    @Test
+    fun backupSettingsAreSentAsTheServerStoresThem() {
+        val state = backups()
+        assertEquals("Sunday", BACKUP.fields.first { it.key == BACKUP_WEEKDAY }.summary(state.values(BACKUP)[BACKUP_WEEKDAY]))
+        val edited = state.drafted(BACKUP, BACKUP_WEEKDAY, JsonPrimitive("0"))
+            .drafted(BACKUP, "time", JsonPrimitive("21:30"))
+            .drafted(BACKUP, "keep", JsonPrimitive("3"))
+        assertEquals(
+            JsonObject(mapOf(BACKUP_WEEKDAY to JsonPrimitive(0L), "time" to JsonPrimitive("21:30"), "keep" to JsonPrimitive(3L))),
+            edited.payload(BACKUP),
+        )
+        assertNull(validateServerSettings(BACKUP, edited.values(BACKUP)))
+        assertFalse(edited.drafted(BACKUP, BACKUP_WEEKDAY, JsonPrimitive("6")).dirtyKey(BACKUP_WEEKDAY))
+        assertEquals("Invalid Time.", validateServerSettings(BACKUP, state.drafted(BACKUP, "time", JsonPrimitive("25:00")).values(BACKUP)))
+    }
+
+    private fun ServerSettingsUiState.dirtyKey(key: String) = draftKey(BACKUP, key) in drafts
+
+    @Test
+    fun backupStatusIsKeptApartFromTheSettings() {
+        val state = backups()
+        assertEquals("/mnt/usb/daygle-backups/a.sqlite3", state.backupStatus.file)
+        assertFalse(state.backupStatus.running)
+        val edited = state.drafted(BACKUP, "keep", JsonPrimitive("3"))
+        val running = edited.withBackupStatus(JsonObject(mapOf("running" to JsonPrimitive(true))))
+        assertTrue(running.backupStatus.running)
+        assertEquals(edited.payload(BACKUP), running.payload(BACKUP))
+        // Without the section, as on older servers, there is nothing to update.
+        assertFalse(ServerSettingsUiState().withBackupStatus(schedule.status).available(BACKUP))
+    }
+
+    @Test
+    fun aBackupNeedsAStoredDriveAndNoUnsavedChanges() {
+        val state = backups()
+        assertNull(backupBlocked(state))
+        assertEquals("Save your changes first.", backupBlocked(state.drafted(BACKUP, "keep", JsonPrimitive("3"))))
+        val noDrive = backups(JsonObject(schedule.settings + (BACKUP_DRIVE to JsonPrimitive(""))))
+        assertEquals("Choose a drive and save first.", backupBlocked(noDrive))
+    }
+
+    @Test
+    fun theDriveRowSaysWhatIsWrongWithTheDrive() {
+        val drives: List<BackupDrive> = schedule.drives
+        assertNull(driveNote(drives, "/mnt/usb", "database", null))
+        assertEquals("Same disk.", driveNote(drives, "/mnt/usb", "full", null))
+        assertEquals("Not connected.", driveNote(drives, "/mnt/gone", "database", null))
+        assertNull(driveNote(drives, "", "database", null))
+        assertTrue(driveNote(emptyList(), "", "database", null).orEmpty().startsWith("No other drive was found."))
+        assertEquals("Looking for drives…", driveNote(null, "/mnt/usb", "database", null))
+        assertEquals("Couldn't look for drives. Offline.", driveNote(null, "/mnt/usb", "database", "Offline."))
+    }
+
+    @Test
+    fun offlineAlertRecipientsAreNotKept() {
+        val read = JsonObject(mapOf(
+            "enabled" to JsonPrimitive(true), "offline_delay_minutes" to JsonPrimitive(5),
+            "recipients" to JsonArray(listOf(JsonPrimitive("a@example.com"))),
+        ))
+        val state = ServerSettingsUiState(server = JsonObject(mapOf(CAMERA_OFFLINE.section to sanitizeSettings(CAMERA_OFFLINE, read))))
+        assertEquals(setOf("enabled", "offline_delay_minutes"), state.values(CAMERA_OFFLINE).keys)
+        val edited = state.drafted(CAMERA_OFFLINE, "offline_delay_minutes", JsonPrimitive("10"))
+        assertEquals(JsonObject(mapOf("offline_delay_minutes" to JsonPrimitive(10L))), edited.payload(CAMERA_OFFLINE))
+        assertEquals("Invalid Offline Delay.", validateServerSettings(CAMERA_OFFLINE, state.drafted(CAMERA_OFFLINE, "offline_delay_minutes", JsonPrimitive("61")).values(CAMERA_OFFLINE)))
     }
 }

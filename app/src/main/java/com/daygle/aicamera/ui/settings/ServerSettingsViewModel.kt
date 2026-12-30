@@ -4,7 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.daygle.aicamera.data.CameraRepository
 import com.daygle.aicamera.data.ServerSettingsGroup
+import com.daygle.aicamera.data.SessionManager
 import com.daygle.aicamera.data.model.AiModel
+import com.daygle.aicamera.data.model.BackupDrive
+import com.daygle.aicamera.data.model.BackupStatus
+import com.daygle.aicamera.data.serverErrorDetail
 import com.daygle.aicamera.ui.friendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
@@ -21,6 +25,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import javax.inject.Inject
+import kotlinx.serialization.json.decodeFromJsonElement
 
 internal fun draftKey(group: ServerSettingsGroup, key: String) = "${group.name}:$key"
 
@@ -36,10 +41,26 @@ data class ServerSettingsUiState(
     val dashboardUrl: String? = null,
     /** Empty until known, and when the server can't list them: a path can still be entered. */
     val installedModels: List<AiModel> = emptyList(),
+    /** Null until known. */
+    val backupDrives: List<BackupDrive>? = null,
+    /** Why the drives could not be listed. */
+    val backupDrivesError: String? = null,
+    val startingBackup: Boolean = false,
 ) {
     /** What the server sent, without the edits. */
     internal fun baseline(group: ServerSettingsGroup): JsonObject =
         server[group.section] as? JsonObject ?: JsonObject(emptyMap())
+
+    internal val backupStatus: BackupStatus
+        get() = (baseline(ServerSettingsGroup.BACKUP)["status"] as? JsonObject)?.let { status ->
+            runCatching { SessionManager.json.decodeFromJsonElement<BackupStatus>(status) }.getOrNull()
+        } ?: BackupStatus()
+
+    internal fun withBackupStatus(status: JsonObject): ServerSettingsUiState {
+        val group = ServerSettingsGroup.BACKUP
+        if (!available(group)) return this
+        return copy(server = JsonObject(server + (group.section to JsonObject(baseline(group) + ("status" to status)))))
+    }
 
     fun available(group: ServerSettingsGroup) = group.section in server
 
@@ -133,6 +154,7 @@ internal fun sanitizeSettings(group: ServerSettingsGroup, data: JsonObject): Jso
         )
         ServerSettingsGroup.FACE_RECOGNITION -> setOf("model_loaded")
         ServerSettingsGroup.STORAGE -> setOf("database")
+        ServerSettingsGroup.BACKUP -> setOf("status")
         else -> emptySet()
     }
     return JsonObject(data.filterKeys { it in keys || it in status }.filterValues { it != JsonNull })
@@ -150,9 +172,14 @@ class ServerSettingsViewModel @Inject constructor(
     fun reload() {
         if (_state.value.saving != null) return
         _state.update { it.copy(loading = true, error = null, message = null) }
-        // Apart from the settings, which should not wait while the server inspects the files.
+        // Apart from the settings, which should not wait while the server looks at files and drives.
         viewModelScope.launch {
             repository.installedAiModels().onSuccess { models -> _state.update { it.copy(installedModels = models) } }
+        }
+        viewModelScope.launch {
+            repository.backupDrives()
+                .onSuccess { drives -> _state.update { it.copy(backupDrives = drives, backupDrivesError = null) } }
+                .onFailure { cause -> _state.update { it.copy(backupDrivesError = cause.friendlyMessage()) } }
         }
         viewModelScope.launch {
             repository.editableServerSettings()
@@ -190,6 +217,31 @@ class ServerSettingsViewModel @Inject constructor(
     fun chooseModel(key: String, model: AiModel) {
         if (_state.value.loading || _state.value.saving != null) return
         _state.update { it.choosing(key, model).copy(error = null, message = null) }
+    }
+
+    /** Start a backup with the stored settings. */
+    fun runBackup() {
+        if (_state.value.loading || _state.value.saving != null || _state.value.startingBackup) return
+        _state.update { it.copy(startingBackup = true, error = null, message = null) }
+        viewModelScope.launch {
+            repository.runBackup()
+                .onSuccess { status ->
+                    _state.update { it.withBackupStatus(status).copy(startingBackup = false, message = "Backup started.") }
+                }
+                .onFailure { cause ->
+                    _state.update { it.copy(startingBackup = false, error = serverErrorDetail(cause) ?: cause.friendlyMessage()) }
+                }
+        }
+    }
+
+    /** See how the running backup is going. A failed look is left for the next one. */
+    suspend fun refreshBackupStatus() {
+        val status = repository.extendedServerSettings(ServerSettingsGroup.BACKUP).getOrNull()?.get("status") as? JsonObject ?: return
+        _state.update { state ->
+            val next = state.withBackupStatus(status)
+            // "Backup started." is old news once it has ended.
+            if (state.backupStatus.running && !next.backupStatus.running) next.copy(message = null) else next
+        }
     }
 
     /** Forget the last save's outcome, which was about another group. */
@@ -235,7 +287,9 @@ class ServerSettingsViewModel @Inject constructor(
                         (snapshot.values(group)["enabled"] as? JsonPrimitive)?.booleanOrNull == false
                     _state.update { it.saved(group, snapshot, payload, refreshed, failed && !disabledRecognition) }
                 }
-                .onFailure { cause -> _state.update { it.copy(saving = null, error = cause.friendlyMessage()) } }
+                .onFailure { cause ->
+                    _state.update { it.copy(saving = null, error = serverErrorDetail(cause) ?: cause.friendlyMessage()) }
+                }
         }
     }
 }

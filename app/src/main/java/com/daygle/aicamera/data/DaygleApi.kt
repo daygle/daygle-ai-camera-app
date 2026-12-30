@@ -6,6 +6,8 @@ import com.daygle.aicamera.data.model.AiModel
 import com.daygle.aicamera.data.model.AppUser
 import com.daygle.aicamera.data.model.ApplyConfidenceRequest
 import com.daygle.aicamera.data.model.AuthMe
+import com.daygle.aicamera.data.model.BackupRunResponse
+import com.daygle.aicamera.data.model.BackupScheduleResponse
 import com.daygle.aicamera.data.model.CameraHealthResponse
 import com.daygle.aicamera.data.model.CameraProfile
 import com.daygle.aicamera.data.model.CameraProfileRequest
@@ -294,6 +296,17 @@ interface DaygleApi {
     /** Settings sections outside the combined system response. Paths are selected by ServerSettingsGroup. */
     @GET("api/settings/{section}")
     suspend fun extendedServerSettings(@Path("section") section: String): JsonObject
+
+    /** Admin only. Looking at the [drives] can take a while. */
+    @GET("api/settings/system/backup-schedule")
+    suspend fun backupSchedule(@Query("drives") drives: Int): BackupScheduleResponse
+
+    /** Admin only. Starts a backup; the server makes it in the background. */
+    @POST("api/settings/system/backup-schedule/run")
+    suspend fun runBackup(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+    ): BackupRunResponse
 
     @PUT("api/settings/{section}")
     suspend fun saveExtendedServerSettings(
