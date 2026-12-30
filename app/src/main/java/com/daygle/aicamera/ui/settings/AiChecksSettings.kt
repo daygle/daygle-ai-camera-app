@@ -231,11 +231,16 @@ internal fun purgeable(stats: FalsePositiveStats): String? {
  * one in use. Those known not to read pictures are left out.
  */
 internal fun visionModels(state: ServerSettingsUiState, ollama: OllamaStatus?): List<AiModel> {
-    fun address(url: String) = url.trim().trimEnd('/').lowercase(Locale.ROOT).replace("//localhost", "//127.0.0.1")
-    val url = (state.values(ServerSettingsGroup.AI_CHECKS)["server_url"] as? JsonPrimitive)?.content.orEmpty()
-    if (ollama == null || address(url) != address(ollama.url)) return emptyList()
+    if (ollama == null || !usesOllama(state, ollama)) return emptyList()
     return ollama.models.filter { it.vision != false }
         .map { AiModel(label = "${it.name} · ${modelBytes(it.size)}", path = it.name, installed = true) }
+}
+
+/** Whether the vision model is asked for at the camera server's own model server. */
+internal fun usesOllama(state: ServerSettingsUiState, ollama: OllamaStatus): Boolean {
+    fun address(url: String) = url.trim().trimEnd('/').lowercase(Locale.ROOT).replace("//localhost", "//127.0.0.1")
+    val url = (state.values(ServerSettingsGroup.AI_CHECKS)["server_url"] as? JsonPrimitive)?.content.orEmpty()
+    return address(url) == address(ollama.url)
 }
 
 /** A list of cameras as a row; none chosen means all of them. */

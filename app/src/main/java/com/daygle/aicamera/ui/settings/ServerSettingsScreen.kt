@@ -123,8 +123,12 @@ fun ServerSettingsScreen(
                 },
                 footer = {
                     when (selected) {
-                        ServerSettingsGroup.AI -> DownloadModelsSection(state, viewModel)
+                        ServerSettingsGroup.AI -> {
+                            InstalledModelsSection(state, viewModel)
+                            DownloadModelsSection(state, viewModel)
+                        }
                         ServerSettingsGroup.AI_CHECKS -> {
+                            InstalledVisionModelsSection(state, aiChecks, ai)
                             DownloadVisionModelSection(state, aiChecks, ai)
                             DescribePastSection(state, aiChecks, ai)
                         }
@@ -214,7 +218,7 @@ internal fun ServerSettingsList(
                     SettingsCategoryRow(
                         icon = Icons.Filled.OpenInBrowser,
                         title = "Web Dashboard",
-                        subtitle = if (browserError) "Could not open the browser." else "Cameras, zones, users, models, restoring backups and updates",
+                        subtitle = if (browserError) "Could not open the browser." else "Cameras, zones, users, restoring backups and server updates",
                         onClick = { browserError = runCatching { uriHandler.openUri(url) }.isFailure },
                     )
                 }

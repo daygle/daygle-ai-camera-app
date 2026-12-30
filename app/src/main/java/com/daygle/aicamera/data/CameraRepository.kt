@@ -27,8 +27,11 @@ import com.daygle.aicamera.data.model.IgnoredArea
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.LibraryQuery
 import com.daygle.aicamera.data.model.ModelDownloadRequest
-import com.daygle.aicamera.data.model.OllamaPullRequest
+import com.daygle.aicamera.data.model.ModelUpdateCheck
+import com.daygle.aicamera.data.model.OllamaCheckRequest
+import com.daygle.aicamera.data.model.OllamaModelRequest
 import com.daygle.aicamera.data.model.OllamaStatus
+import com.daygle.aicamera.data.model.OllamaUpdateRequest
 import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.ProfiledCamera
 import com.daygle.aicamera.data.model.PushSettings
@@ -469,7 +472,19 @@ class CameraRepository(
 
     /** Admin only: have the built-in model server download [model] in the background. */
     suspend fun pullOllamaModel(model: String): Result<OllamaStatus> =
-        withCsrf { csrf, origin -> session.api.pullOllamaModel(csrf, origin, OllamaPullRequest(model)) }
+        withCsrf { csrf, origin -> session.api.pullOllamaModel(csrf, origin, OllamaModelRequest(model)) }
+
+    /** Admin only: have the built-in model server fetch the newer version of [model] in the background. */
+    suspend fun updateOllamaModel(model: String): Result<OllamaStatus> =
+        withCsrf { csrf, origin -> session.api.updateOllamaModels(csrf, origin, OllamaUpdateRequest(listOf(model))) }
+
+    /** Admin only. The server doesn't refuse to delete the model in use. */
+    suspend fun deleteOllamaModel(model: String): Result<OllamaStatus> =
+        withCsrf { csrf, origin -> session.api.deleteOllamaModel(csrf, origin, OllamaModelRequest(model)) }
+
+    /** Admin only: look for newer versions; without [force], only when the last look is hours old. */
+    suspend fun checkOllamaUpdates(force: Boolean): Result<OllamaStatus> =
+        withCsrf { csrf, origin -> session.api.checkOllamaUpdates(csrf, origin, OllamaCheckRequest(force)) }
 
     /** Admin only: the drives connected to the server that backups could go to. */
     suspend fun backupDrives(): Result<List<BackupDrive>> = suspendRunCatching { session.api.backupSchedule(drives = 1).drives }
@@ -483,6 +498,17 @@ class CameraRepository(
     /** Admin only: install a detection model. The server carries on if the connection is lost. */
     suspend fun downloadAiModel(model: String, size: String): Result<JsonObject> =
         withCsrf { csrf, origin -> session.api.downloadAiModel(csrf, origin, ModelDownloadRequest(model, size)) }
+
+    /** Admin only: make an installed detection model again. As long a wait as [downloadAiModel]. */
+    suspend fun updateAiModel(model: String, size: String): Result<JsonObject> =
+        withCsrf { csrf, origin -> session.api.updateAiModel(csrf, origin, ModelDownloadRequest(model, size)) }
+
+    /** Admin only. */
+    suspend fun deleteAiModel(model: String, size: String?): Result<JsonObject> =
+        withCsrf { csrf, origin -> session.api.deleteAiModel(csrf, origin, model, size) }
+
+    /** Admin only: the newest version of each installed detection model. */
+    suspend fun checkAiModelUpdates(): Result<ModelUpdateCheck> = suspendRunCatching { session.api.checkAiModelUpdates() }
 
     /** Return the response so detector reload failures are not mistaken for a successful activation. */
     suspend fun updateServerSettings(group: ServerSettingsGroup, values: JsonObject): Result<JsonObject> = withCsrf { csrf, origin ->

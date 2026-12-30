@@ -26,8 +26,11 @@ import com.daygle.aicamera.data.model.IgnoreAreaRequest
 import com.daygle.aicamera.data.model.LabelGroups
 import com.daygle.aicamera.data.model.LibraryFacets
 import com.daygle.aicamera.data.model.ModelDownloadRequest
-import com.daygle.aicamera.data.model.OllamaPullRequest
+import com.daygle.aicamera.data.model.ModelUpdateCheck
+import com.daygle.aicamera.data.model.OllamaCheckRequest
+import com.daygle.aicamera.data.model.OllamaModelRequest
 import com.daygle.aicamera.data.model.OllamaStatus
+import com.daygle.aicamera.data.model.OllamaUpdateRequest
 import com.daygle.aicamera.data.model.OverlayBoxColors
 import com.daygle.aicamera.data.model.Page
 import com.daygle.aicamera.data.model.ProfiledCamera
@@ -362,7 +365,30 @@ interface DaygleApi {
     suspend fun pullOllamaModel(
         @Header("X-CSRF-Token") csrfToken: String,
         @Header("Origin") origin: String,
-        @Body body: OllamaPullRequest,
+        @Body body: OllamaModelRequest,
+    ): OllamaStatus
+
+    /** Admin only. Downloads what changed of installed models, in the background. */
+    @POST("api/settings/ollama/models/update")
+    suspend fun updateOllamaModels(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: OllamaUpdateRequest,
+    ): OllamaStatus
+
+    /** Admin only. Doesn't refuse the model in use. */
+    @POST("api/settings/ollama/models/delete")
+    suspend fun deleteOllamaModel(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: OllamaModelRequest,
+    ): OllamaStatus
+
+    @POST("api/settings/ollama/check-updates")
+    suspend fun checkOllamaUpdates(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: OllamaCheckRequest,
     ): OllamaStatus
 
     /** Admin only. Answers once the detection model is installed, which can take many minutes. */
@@ -372,6 +398,26 @@ interface DaygleApi {
         @Header("Origin") origin: String,
         @Body body: ModelDownloadRequest,
     ): JsonObject
+
+    /** Admin only. Makes an installed model again, which takes as long as [downloadAiModel]. */
+    @POST("api/settings/ai/update-model")
+    suspend fun updateAiModel(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Body body: ModelDownloadRequest,
+    ): JsonObject
+
+    /** Admin only. Refused (400) while the server or a camera uses it. */
+    @DELETE("api/settings/ai/models/{id}")
+    suspend fun deleteAiModel(
+        @Header("X-CSRF-Token") csrfToken: String,
+        @Header("Origin") origin: String,
+        @Path("id") model: String,
+        @Query("imgsz") size: String?,
+    ): JsonObject
+
+    @GET("api/settings/ai/check-model-updates")
+    suspend fun checkAiModelUpdates(): ModelUpdateCheck
 
     @PUT("api/settings/{section}")
     suspend fun saveExtendedServerSettings(

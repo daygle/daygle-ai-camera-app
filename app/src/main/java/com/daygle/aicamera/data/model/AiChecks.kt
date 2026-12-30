@@ -124,7 +124,14 @@ data class OllamaPull(
 )
 
 @Serializable
-data class OllamaPullRequest(val model: String)
+data class OllamaModelRequest(val model: String)
+
+@Serializable
+data class OllamaUpdateRequest(val models: List<String>)
+
+/** Without [force], the server only looks again when its last look is hours old. */
+@Serializable
+data class OllamaCheckRequest(val force: Boolean)
 
 @Serializable
 data class OllamaModel(
@@ -132,4 +139,8 @@ data class OllamaModel(
     val size: Long = 0,
     /** Whether it can look at pictures; null when that isn't known. */
     val vision: Boolean? = null,
+    /** Null when that isn't known. */
+    @SerialName("update_available") val updateAvailable: Boolean? = null,
+    /** Why it could not be checked for updates. */
+    @SerialName("update_error") val updateError: String? = null,
 )
