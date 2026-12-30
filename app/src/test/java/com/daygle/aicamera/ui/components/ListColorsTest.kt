@@ -64,13 +64,16 @@ class ListColorsTest {
     }
 
     @Test
-    fun `an event has the colour of the object it is called after, and motion has none`() {
+    fun `an event has the colour of the object it is called after, and motion its own`() {
         val seen = listOf(Detection("motion", 1.0), Detection("dog", 0.5), Detection("person", 0.9))
         assertEquals("person", Event(source = "rtsp", detections = seen).colorLabel())
         assertEquals("dog", Event(source = "rtsp", triggerLabel = "dog", detections = seen).colorLabel())
         // A tripwire: the object is in the metadata.
         assertEquals("person", Event(source = "behaviour", metadata = mapOf("label" to JsonPrimitive("person"))).colorLabel())
-        assertNull(Event(source = "motion", detections = listOf(Detection("motion", 1.0))).colorLabel())
+        assertEquals("motion", Event(source = "motion", detections = listOf(Detection("Motion", 1.0))).colorLabel())
+        assertEquals("motion", Event(source = "rtsp", triggerLabel = "motion").colorLabel())
+        // Nothing to go by.
+        assertNull(Event(source = "rtsp").colorLabel())
         // A bark heard while a dog was in view is still a sound.
         assertEquals("dog_bark", Event(source = "sound", triggerLabel = "dog_bark", detections = seen).colorLabel())
     }

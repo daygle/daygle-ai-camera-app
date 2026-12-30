@@ -25,6 +25,17 @@ fun soundId(labels: Iterable<String?>): String? =
 /** The first object among [labels] (`person`), as the server keys its colour; null when none is. */
 fun objectId(labels: Iterable<String?>): String? = labels.firstOrNull(::isObjectLabel)?.trim()?.lowercase(Locale.ROOT)
 
+/**
+ * What the colour of an item goes by: the sound or object it is called after,
+ * the first of [named], or the server's reserved `motion` label. Null when
+ * [named] has none.
+ */
+fun colorLabel(named: List<String?>, isSound: Boolean, isMotion: Boolean): String? = when {
+    isSound -> soundId(named)
+    isMotion -> "motion"
+    else -> objectId(named)
+}
+
 /** Returns true if the label identifies a motion detection. */
 fun isMotionLabel(label: String?): Boolean {
     val normalized = label?.trim()?.lowercase(Locale.ROOT)?.replace(" ", "_") ?: return false

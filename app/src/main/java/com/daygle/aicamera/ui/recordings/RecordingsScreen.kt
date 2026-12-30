@@ -79,10 +79,9 @@ import com.daygle.aicamera.data.model.GroupFacet
 import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.aiDescription
 import com.daygle.aicamera.data.model.aiTags
+import com.daygle.aicamera.data.model.colorLabel
 import com.daygle.aicamera.data.model.faceIdentities
 import com.daygle.aicamera.data.model.mergedByLabel
-import com.daygle.aicamera.data.model.objectId
-import com.daygle.aicamera.data.model.soundId
 import com.daygle.aicamera.ui.LifecycleResumeEffect
 import com.daygle.aicamera.ui.LocalUse24Hour
 import com.daygle.aicamera.ui.components.AiDescriptionText
@@ -514,8 +513,7 @@ private fun RecordingRow(
     val detectionsToShow = remember(recording) { recording.combinedDetections() }
     val colors = itemColors(
         remember(recording) {
-            val named = listOf(recording.topLabel) + detectionsToShow.map { it.label } + recording.labels
-            if (isSound) soundId(named) else objectId(named)
+            colorLabel(listOf(recording.topLabel) + detectionsToShow.map { it.label } + recording.labels, isSound, isMotion)
         },
         isSound, isMotion,
     )

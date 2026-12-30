@@ -7,8 +7,7 @@ import com.daygle.aicamera.data.model.Recording
 import com.daygle.aicamera.data.model.TimelineCamera
 import com.daygle.aicamera.data.model.TimelineResponse
 import com.daygle.aicamera.data.model.TimelineSegmentDto
-import com.daygle.aicamera.data.model.objectId
-import com.daygle.aicamera.data.model.soundId
+import com.daygle.aicamera.data.model.colorLabel
 import com.daygle.aicamera.ui.friendlyMessage
 import com.daygle.aicamera.ui.isContinuous
 import com.daygle.aicamera.ui.isMotion
@@ -37,7 +36,7 @@ data class TimelineSegment(
     val recordingId: Int,
     val startMinute: Float,
     val durationMinutes: Float,
-    /** The sound or object the clip is called after, for its colour. */
+    /** What its colour goes by: the sound or object the clip is called after, or motion. */
     val label: String? = null,
 )
 
@@ -335,7 +334,7 @@ class TimelineViewModel @Inject constructor(
                 recordingId = recording.id,
                 startMinute = time.toSecondOfDay() / 60f,
                 durationMinutes = (recording.durationSeconds / 60.0).coerceAtLeast(1.0).toFloat(),
-                label = if (recording.isSound()) soundId(listOf(recording.triggerLabel) + recording.labels) else objectId(listOf(recording.topLabel)),
+                label = colorLabel(listOf(recording.topLabel) + recording.labels, recording.isSound(), recording.isMotion()),
             )
 
             when {
@@ -376,8 +375,10 @@ class TimelineViewModel @Inject constructor(
             recordingId = id,
             startMinute = (timelineStartSeconds / 60.0).toFloat(),
             durationMinutes = (timelineDurationSeconds / 60.0).coerceAtLeast(1.0).toFloat(),
-            label = (listOf(triggerLabel) + labels.sortedByDescending { labelConfidences[it] ?: 0.0 })
-                .let { if (isSound()) soundId(it) else objectId(it) },
+            label = colorLabel(
+                listOf(triggerLabel) + labels.sortedByDescending { labelConfidences[it] ?: 0.0 },
+                isSound(), isMotion(),
+            ),
         )
     }
 
